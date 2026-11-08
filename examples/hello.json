@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "hello",
+  "name": "First light",
+  "description": "An offline workflow shared by the desktop and CLI.",
+  "nodes": [
+    {"id":"start","type":"trigger.manual","label":"Start here","parameters":{},"position":[80,110]},
+    {"id":"message","type":"data.set","label":"Shape the result","parameters":{"value":{"message":"The Knot Tied Inside.","product":"nodin","items":[1,2,3]}},"position":[340,110]},
+    {"id":"review","type":"data.identity","label":"Inspect the result","parameters":{},"position":[600,110]}
+  ],
+  "connections":[{"from":"start","to":"message","port":"out"},{"from":"message","to":"review","port":"out"}],
+  "triggers": [], "variables": {}, "permissions": {}, "settings":{"timeout":30}, "metadata":{}
+}

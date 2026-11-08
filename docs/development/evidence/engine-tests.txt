@@ -1,0 +1,33 @@
+test_approval_and_resume (test_engine.EngineTests.test_approval_and_resume) ... ok
+test_branch_skip_and_merge (test_engine.EngineTests.test_branch_skip_and_merge) ... ok
+test_cancel (test_engine.EngineTests.test_cancel) ... ok
+test_csv_xml_and_expression_safety (test_engine.EngineTests.test_csv_xml_and_expression_safety) ... ok
+test_cycle_and_missing_types (test_engine.EngineTests.test_cycle_and_missing_types) ... ok
+test_database_backup (test_engine.EngineTests.test_database_backup) ... ok
+test_encryption_redaction_and_export (test_engine.EngineTests.test_encryption_redaction_and_export) ... ok
+test_http_real_server_and_network_denial (test_engine.EngineTests.test_http_real_server_and_network_denial) ... ok
+test_idempotency (test_engine.EngineTests.test_idempotency) ... ok
+test_iteration (test_engine.EngineTests.test_iteration) ... ok
+test_media_real_encoding (test_engine.EngineTests.test_media_real_encoding) ... ok
+test_n8n_import_report (test_engine.EngineTests.test_n8n_import_report) ... ok
+test_order_references_and_versions (test_engine.EngineTests.test_order_references_and_versions) ... ok
+test_organizer_real_files (test_engine.EngineTests.test_organizer_real_files) ... ok
+test_path_escape_and_symlink (test_engine.EngineTests.test_path_escape_and_symlink) ... ok
+test_permission_denial_and_grant (test_engine.EngineTests.test_permission_denial_and_grant) ... ok
+test_plugin_install_use_remove (test_engine.EngineTests.test_plugin_install_use_remove) ... ok
+test_process_timeout (test_engine.EngineTests.test_process_timeout) ... ok
+test_retry_exhaustion (test_engine.EngineTests.test_retry_exhaustion) ... ok
+test_retry_recovers_real_process (test_engine.EngineTests.test_retry_recovers_real_process) ... ok
+test_schedule_without_desktop (test_engine.EngineTests.test_schedule_without_desktop) ... ok
+test_auth_and_origin (test_service.ServiceTests.test_auth_and_origin) ... /usr/lib64/python3.15/tempfile.py:538: ResourceWarning: Implicitly cleaning up <HTTPError 401: 'Unauthorized'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+/usr/lib64/python3.15/tempfile.py:538: ResourceWarning: Implicitly cleaning up <HTTPError 403: 'Forbidden'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+ok
+test_cli_lifecycle_import_run_export_restart (test_service.ServiceTests.test_cli_lifecycle_import_run_export_restart) ... ok
+test_plugins_and_schedule (test_service.ServiceTests.test_plugins_and_schedule) ... ok
+
+----------------------------------------------------------------------
+Ran 24 tests in 8.977s
+
+OK

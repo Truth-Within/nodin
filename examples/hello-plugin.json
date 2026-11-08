@@ -1,0 +1,1 @@
+{"schemaVersion":1,"id":"greeting","name":"Greeting","description":"Example data-only integration","version":"1.0.0","base":"data.set","parameters":{"value":{"greeting":"Hello from a local nodin plugin"}},"permissions":[]}
