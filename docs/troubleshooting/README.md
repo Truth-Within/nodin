@@ -1,3 +1,5 @@
+> Historical Python/Electron prototype documentation. These commands and capabilities do not describe the Rust migration. See [Rust status](../development/RUST-STATUS.md) and the root README for the active product.
+
 # Troubleshooting
 - Run n3n doctor and inspect NODIN_HOME/engine.log.
 - Permission denied: save the final graph and explicitly grant its required capabilities. Edits revoke prior grants.

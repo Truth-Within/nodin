@@ -1,0 +1,3 @@
+#!/bin/sh
+NODIN_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec "$NODIN_ROOT/.venv/bin/python" "$NODIN_ROOT/n3n.py" "$@"

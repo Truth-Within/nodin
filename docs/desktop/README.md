@@ -1,3 +1,5 @@
+> Historical Python/Electron prototype documentation. These commands and capabilities do not describe the Rust migration. See [Rust status](../development/RUST-STATUS.md) and the root README for the active product.
+
 # Desktop guide
 Launch the installed nodin application or run `n3n dev` from source. On first use, create a workflow or import `examples/hello.json`.
 

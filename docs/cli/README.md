@@ -1,3 +1,5 @@
+> Historical Python/Electron prototype documentation. These commands and capabilities do not describe the Rust migration. See [Rust status](../development/RUST-STATUS.md) and the root README for the active product.
+
 # n3n command reference
 All command output is JSON; errors use stderr and a nonzero exit code. Use `n3n --help` or any subcommand's `--help`. Global `--json` is optional and precedes the subcommand.
 

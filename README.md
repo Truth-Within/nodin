@@ -1,37 +1,40 @@
 # nodin
 **The Knot Tied Inside.**
 
-nodin is the independent local-first automation product of **NodusWithin**. Its CLI is **n3n**. This is a functional development preview, not a completed production platform or an n8n affiliate.
+nodin is the independent local-first automation product of **NodusWithin**. **n3n** is its native CLI. The project is migrating to the required Rust/Tokio/Clap and Tauri/React/TypeScript architecture. This is an incomplete development preview, not a production release or an n8n affiliate.
 
-## Run from source
-Requires Python 3.12+ with a compatible cryptography wheel, Node.js/npm, and desktop libraries required by Electron.
+## Native development
+Install stable Rust and the [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/). Node.js 24 is a frontend build dependency only.
+
 ```sh
-python3 -m venv .venv
-.venv/bin/pip install -r requirements-build.txt
+cargo test -p nodin-core -p n3n
+cargo build --release -p n3n
+./target/release/n3n doctor
+./target/release/n3n workflow import examples/rust-hello.json
+./target/release/n3n workflow run rust-hello
 npm ci
-./n3n up --detach
-./n3n workflow import examples/hello.json
-./n3n workflow run hello --wait
-./n3n dev
+npm run dev
 ```
-On Windows use `.venv\Scripts\python.exe n3n.py` instead of `./n3n`. Windows has not yet been runtime-verified.
 
-The desktop opens a real application window; it does not require a browser. Both interfaces use the same authenticated local engine and SQLite state. The engine remains running when the window closes. Stop explicitly with `n3n engine stop`. Development builds store data in `~/.nodin`; set `NODIN_HOME` to isolate a test instance.
+Windows uses `target\release\n3n.exe`. The packaged CLI requires no Node.js or Python. `NODIN_HOME` or `n3n --home PATH` selects isolated state. Rust uses `nodin-rust.sqlite`; the prototype database is not modified. CLI and Tauri call the same engine library and persist to the same database.
 
-## Current implementation
-Editable graph canvas, connections, zoom/pan, minimap, node search/configuration, themes, undo/redo, versions, JSON import/export, execution history, branches, bounded data mapping, retry, cancellation, approval checkpoints, interval schedules, file operations, HTTP, trusted executable/FFmpeg integration, an OpenAI-compatible HTTP adapter, and declarative data plugins. API, CLI, and integration tests exercise real local operations.
+## Current migration scope
+The Rust implementation includes graph validation, persistent definitions/versions/runs, reference lookup, data mapping, branching, retry, timeouts, approval pauses and an interval scheduler. The editor source supports draggable/connected nodes, pan/zoom/minimap, JSON parameters, save/run/history and light/dark themes. See `docs/development/RUST-STATUS.md` for verification and limitations; previous prototype tests must not be counted as Rust tests.
 
-Capabilities are denied until separately granted. Editing nodes, connections or variables revokes existing grants. Imported workflow permissions do not authorize operations. Executable grants permit trusted host code, **not sandboxed untrusted code**. The encrypted credential fallback stores its key in a protected local file; it does not protect against compromise of the signed-in account.
-
-## Verify
 ```sh
-.venv/bin/python -m unittest discover -s tests -v
-node --check apps/desktop/main.cjs
-node --check apps/desktop/renderer.js
+n3n workflow list
+n3n workflow export rust-hello
+n3n workflow validate rust-hello
+n3n workflow schedule rust-hello --every 60
+n3n up --detach
+n3n runs
+n3n integrations list
+n3n plugins list
 ```
-Tests require permission to open localhost sockets. See `docs/development/evidence` for actual results.
 
-## Scope
-This preview does not implement the full requested platform. Distributed workers, hardware/GUI automation, broad cloud connectors, autonomous multi-agent tools, subworkflows, full expression evaluation and untrusted executable plugin isolation remain outstanding. The AI adapter requires a user-configured provider and has not been live-tested with a model. No paid provider is required for core offline workflows.
+`plugins list` currently returns an empty installed registry; installation and executable adapters are not implemented. Approval pauses currently cannot be resumed. No host filesystem, network, command execution or credential access is exposed by the Rust node library yet.
 
-No n8n code or assets are included. The private repository is https://github.com/Truth-Within/nodin. No ownership of nodin.dev or public package namespace is claimed.
+## Builds and compatibility
+`npm run desktop:build` builds Tauri native bundles. GitHub Actions defines Ubuntu x64, Windows x64, macOS Intel and Apple Silicon builds, engine tests and CLI runtime checks. A configured matrix is not evidence of passing builds. Linux RPM/DEB/AppImage, Windows EXE/MSI and macOS APP/DMG are target formats. Signing credentials have not been supplied; developer packages must not be called signed releases or notarized macOS distributions.
+
+The Python/Electron prototype is archived in `legacy/python-electron` and Git commit `57fb7c1`. Old installers in the local release directory are prototype artifacts, not Rust releases. No n8n source/assets are incorporated. No public package namespace or nodin.dev ownership is claimed.

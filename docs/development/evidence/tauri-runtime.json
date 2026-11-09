@@ -1,0 +1,35 @@
+{
+  "checks": [
+    "native window rendered React Flow",
+    "CLI workflow loaded through Tauri IPC",
+    "UI run clicked",
+    "Rust execution succeeded",
+    "shared SQLite history inspected"
+  ],
+  "history": [
+    {
+      "created": 1794224393.9970746,
+      "finished": 1794224393.9980958,
+      "id": "c2262316-1489-4fa5-a994-f4f92c512694",
+      "nodes": {
+        "message": {
+          "attempts": 1,
+          "output": {
+            "engine": "Rust",
+            "message": "The Knot Tied Inside."
+          },
+          "status": "succeeded"
+        },
+        "start": {
+          "attempts": 1,
+          "output": null,
+          "status": "succeeded"
+        }
+      },
+      "status": "succeeded",
+      "workflow_id": "rust-hello"
+    }
+  ],
+  "nodes": 2,
+  "passed": true
+}

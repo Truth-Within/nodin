@@ -1,3 +1,5 @@
+> Historical Python/Electron prototype documentation. These commands and capabilities do not describe the Rust migration. See [Rust status](../development/RUST-STATUS.md) and the root README for the active product.
+
 # AI configuration
 ai.chat uses a configured OpenAI-compatible chat-completions endpoint. It requires an explicitly granted network origin and model identifier. Optional credential is a vault reference ID, which also requires a credential capability grant.
 

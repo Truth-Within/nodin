@@ -1,0 +1,1 @@
+{"identifier":"main","description":"Local application window; no filesystem, shell or network plugin grants","windows":["main"],"permissions":["core:default"]}

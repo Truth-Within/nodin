@@ -1,3 +1,5 @@
+> Historical Python/Electron prototype documentation. These commands and capabilities do not describe the Rust migration. See [Rust status](../development/RUST-STATUS.md) and the root README for the active product.
+
 # Background operation
 The engine is a separate process and persists when the desktop closes. `n3n up --detach` starts it; `n3n engine stop` shuts it down gracefully. State lives in NODIN_HOME or ~/.nodin. Two independent NODIN_HOME directories produce separate installations; a per-directory OS lock prevents duplicate engines.
 

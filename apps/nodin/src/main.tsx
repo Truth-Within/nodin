@@ -1,0 +1,29 @@
+import React, {useCallback,useEffect,useState} from 'react';
+import {createRoot} from 'react-dom/client';
+import {ReactFlow,Background,Controls,MiniMap,addEdge,useNodesState,useEdgesState,Connection,Node,Edge} from '@xyflow/react';
+import {invoke} from '@tauri-apps/api/core';
+import '@xyflow/react/dist/style.css';
+import './style.css';
+type Workflow={schemaVersion:number;id:string;name:string;nodes:{id:string;type:string;parameters:unknown;position?:{x:number;y:number}}[];connections:{from:string;to:string;port:string}[]};
+const rpc=<T,>(method:string,payload:unknown={}):Promise<T>=>invoke('engine_call',{method,payload});
+function App(){
+ const [nodes,setNodes,onNodesChange]=useNodesState<Node>([]);const [edges,setEdges,onEdgesChange]=useEdgesState<Edge>([]);
+ const [id,setId]=useState('');const [name,setName]=useState('Untitled workflow');
+ const [workflows,setWorkflows]=useState<{id:string;name:string}[]>([]);const [library,setLibrary]=useState<string[]>([]);
+ const [selected,setSelected]=useState<string|null>(null);const [config,setConfig]=useState('{}');
+ const [message,setMessage]=useState('Ready');const [runs,setRuns]=useState<unknown[]>([]);const [busy,setBusy]=useState(false);const [light,setLight]=useState(false);const [search,setSearch]=useState('');
+ const report=(e:unknown)=>setMessage(String(e));
+ const refresh=async()=>{setWorkflows(await rpc('list'));setRuns(await rpc('runs'));};
+ useEffect(()=>{refresh().catch(report);rpc<string[]>('integrations').then(setLibrary).catch(report);},[]);
+ const connect=useCallback((c:Connection)=>setEdges(e=>addEdge(c,e)),[setEdges]);
+ function newWorkflow(){setId('wf_'+crypto.randomUUID());setName('Untitled workflow');setNodes([]);setEdges([]);setSelected(null);setMessage('Add a node to begin');}
+ async function load(wid:string){const w=await rpc<Workflow>('get',{id:wid});setId(w.id);setName(w.name);setNodes(w.nodes.map((n,i)=>({id:n.id,position:n.position||{x:60+i*240,y:120},data:{label:n.type,kind:n.type,parameters:n.parameters}})));setEdges(w.connections.map((e,i)=>({id:'e'+i,source:e.from,target:e.to,label:e.port,sourceHandle:null,data:{port:e.port}})));setSelected(null);}
+ function add(kind:string){if(!id)setId('wf_'+crypto.randomUUID());const nid='n_'+crypto.randomUUID();setNodes(ns=>[...ns,{id:nid,position:{x:80+(ns.length%3)*240,y:100+Math.floor(ns.length/3)*140},data:{label:kind,kind,parameters:kind==='data.set'?{value:'Hello from nodin'}:kind==='flow.delay'?{seconds:1}:{}}}]);}
+ function definition():Workflow{return {schemaVersion:1,id,name,nodes:nodes.map(n=>({id:n.id,type:String(n.data.kind),parameters:n.data.parameters,position:n.position})),connections:edges.map(e=>({from:e.source,to:e.target,port:String(e.data?.port||'out')}))};}
+ async function save(){const result=await rpc<{version:number}>('save',definition());setMessage('Saved version '+result.version);await refresh();}
+ async function execute(){setBusy(true);try{await save();const result=await rpc<{status:string}>('run',{id,input:null});setMessage('Execution '+result.status);await refresh();}catch(e){report(e)}finally{setBusy(false)}}
+ return <div className={light?'app light':'app'}><header><strong>⨝ nodin</strong><span className="tagline">The Knot Tied Inside.</span><input aria-label="Workflow name" value={name} onChange={e=>setName(e.target.value)}/><button onClick={newWorkflow}>New</button><button onClick={()=>save().catch(report)}>Save</button><button className="primary" disabled={busy} onClick={execute}>{busy?'Running…':'Run workflow'}</button><button onClick={()=>setLight(!light)}>Theme</button></header><main><aside><h2>Workflows</h2><select aria-label="Open workflow" value={id} onChange={e=>load(e.target.value).catch(report)}><option value="">Choose a workflow</option>{workflows.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select><h2>Node library</h2><input aria-label="Search nodes" placeholder="Search nodes…" value={search} onChange={e=>setSearch(e.target.value)}/>{library.filter(k=>k.includes(search)).map(k=><button className="library" key={k} draggable onDragStart={e=>e.dataTransfer.setData('nodin/type',k)} onClick={()=>add(k)}>{k}</button>)}<p className="muted">Rust migration preview. Only the nodes listed here are available.</p></aside><section className="canvas" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const kind=e.dataTransfer.getData('nodin/type');if(library.includes(kind))add(kind)}}><ReactFlow nodes={nodes} edges={edges} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={connect} onNodeClick={(_,n)=>{setSelected(n.id);setConfig(JSON.stringify(n.data.parameters,null,2))}} fitView colorMode={light?'light':'dark'}><Background/><Controls/><MiniMap/></ReactFlow></section><aside className="inspector"><h2>Node configuration</h2>{selected?<><p>{String(nodes.find(n=>n.id===selected)?.data.kind)}</p><textarea aria-label="Node parameters JSON" value={config} onChange={e=>setConfig(e.target.value)}/><button onClick={()=>{try{const parameters=JSON.parse(config);setNodes(ns=>ns.map(n=>n.id===selected?{...n,data:{...n.data,parameters}}:n));setMessage('Parameters applied; save to persist');}catch(e){report(e)}}}>Apply parameters</button></>:<p className="muted">Select a node to edit its parameters. Connect the lower handle to another node’s upper handle.</p>}<h2>Execution history</h2><button onClick={()=>refresh().catch(report)}>Refresh</button><pre>{JSON.stringify(runs.slice(0,5),null,2)}</pre></aside></main><footer role="status">{message}</footer></div>
+}
+createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);
+
+invoke<boolean>("smoke_enabled").then(enabled=>{if(enabled)import("./smoke").then(m=>m.runSmoke());}).catch(()=>{});

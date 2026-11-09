@@ -1,3 +1,5 @@
+> Historical Python/Electron prototype documentation. These commands and capabilities do not describe the Rust migration. See [Rust status](../development/RUST-STATUS.md) and the root README for the active product.
+
 # Declarative integration SDK, schema 1
 Use `sdk/plugin.schema.json` and `examples/hello-plugin.json`. Installation stores a manifest locally; no script or package manager runs. A plugin maps to a built-in data-only primitive. It accepts parameters and emits JSON. Engine errors become persisted node failures.
 

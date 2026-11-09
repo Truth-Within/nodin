@@ -1,3 +1,5 @@
+> Historical Python/Electron prototype documentation. These commands and capabilities do not describe the Rust migration. See [Rust status](../development/RUST-STATUS.md) and the root README for the active product.
+
 # Workflow specification and execution
 Schema version 1 uses id, name, description, nodes, connections, triggers, variables, settings, permissions and metadata. Nodes contain id, type, parameters, position, optional retry {attempts,backoff}, and breakpoint. Connections contain from, to and optional port (out, true, false). The hello example is a portable reference.
 
