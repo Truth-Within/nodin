@@ -16,7 +16,7 @@ The Python/Electron results are historical. Do not combine their test count, int
 | PostgreSQL/distributed workers | Not implemented | SQLite only |
 | AI, browser, media, hardware integrations | Not implemented | No Rust adapters yet |
 | Native desktop OS automation | Not implemented | Platform APIs require separate authorized adapters |
-| Linux/Windows/macOS CI and packages | Implemented but not fully tested | Configuration exists; hosted outcomes pending |
+| Linux/Windows/macOS CI and packages | Implemented but not fully tested | Native Linux DEB/RPM/AppImage built; macOS Intel/ARM jobs passed; corrected Windows/Linux CI pending |
 | Signing/notarization | Blocked by external dependency | No signing credentials supplied |
 
 Current known limits: no cancellation/resumption, no durable distributed job queue, no crash replay, no secret vault, no subworkflows, no direct filesystem integrations. Scheduled runs execute sequentially in the background service. Concurrent manual runs through different clients are not centrally rate-limited. Editor retry/conditional-port controls and advanced debugging are not yet exposed. Imported fields outside the supported Rust contract are not preserved. Do not import production workflows without reviewing the exported result.
@@ -28,3 +28,5 @@ Installer metadata uses 0.2.0 because the RPM packager rejects SemVer hyphens. T
 Hosted evidence for cda5efa: [macOS Intel](https://github.com/Truth-Within/nodin/actions/runs/42588035724/job/129062492008) and [Apple Silicon](https://github.com/Truth-Within/nodin/actions/runs/42588035724/job/129062491963) completed native tests, CLI execution and package builds successfully. GUI launch and installer interaction on macOS were not exercised. Windows compiled the native desktop but MSI rejected the nonnumeric prerelease; version metadata is being corrected. Linux RPM also rejected the hyphenated prerelease. Checks remain unmerged until corrected builds pass.
 
 The local release benchmark ran 100 persisted workflows mapping 1000 JSON items each: mean 3.82 ms, p95 5.16 ms. This includes SQLite checkpoints on this Fedora machine and is not a comparison with other engines or a capacity guarantee. Reproduce with `cargo run --release -p nodin-core --example benchmark`.
+
+Local package evidence: `tauri-packages.txt` records successful native DEB/RPM/AppImage production. `packaged-launch.json` separately records process-launch smoke checks; it does not establish package-manager installation or full packaged UI interaction. Dependency metadata covers 532 lockfile entries, with 124 not fully inspected locally; this is a declared inventory gap, not a completed license/security audit.
