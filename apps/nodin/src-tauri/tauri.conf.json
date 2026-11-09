@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "nodin",
-  "version": "0.2.0-dev.1",
+  "version": "0.2.0",
   "identifier": "dev.nodin.desktop",
   "build": {
     "beforeDevCommand": "npm --prefix ../.. run ui:dev",
@@ -32,6 +32,12 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "shortDescription": "NodusWithin development preview",
+    "linux": {
+      "rpm": {
+        "release": "0.dev.1"
+      }
+    }
   }
 }

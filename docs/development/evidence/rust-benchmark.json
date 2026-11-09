@@ -1,0 +1,11 @@
+{
+  "arch": "x86_64",
+  "mean_ms": 3.8174398600000012,
+  "note": "Single-host microbenchmark, not a comparative claim or production capacity guarantee",
+  "p50_ms": 3.663071,
+  "p95_ms": 5.155117,
+  "platform": "linux",
+  "profile": "release",
+  "runs": 100,
+  "workload": "100 persisted runs, each mapping 1000 JSON items; SQLite checkpoints included"
+}
