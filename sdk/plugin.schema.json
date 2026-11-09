@@ -1,0 +1,16 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"nodin declarative integration manifest",
+  "type":"object",
+  "required":["schemaVersion","id","name","base"],
+  "properties":{
+    "schemaVersion":{"const":1},
+    "id":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,80}$"},
+    "name":{"type":"string","minLength":1},
+    "version":{"type":"string"},
+    "description":{"type":"string"},
+    "base":{"enum":["data.set","data.identity","data.map","data.filter","data.sort"]},
+    "parameters":{"type":"object"},
+    "permissions":{"type":"array","maxItems":0}
+  }
+}

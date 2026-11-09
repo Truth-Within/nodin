@@ -1,7 +1,66 @@
 {
-  "name":"nodin","version":"0.1.0-dev.1","private":true,"description":"NodusWithin local-first automation desktop","author":"Truth-Within","license":"UNLICENSED",
-  "main":"apps/desktop/main.cjs",
-  "scripts":{"start":"electron .","test":"python3 -m unittest discover -s tests -v","pack":"electron-builder --dir","dist:linux":"electron-builder --linux deb rpm AppImage","dist:windows":"electron-builder --win nsis"},
-  "devDependencies":{"electron":"^42.0.0","electron-builder":"^26.0.12"},
-  "build":{"appId":"dev.nodin.desktop","productName":"nodin","files":["apps/desktop/**","package.json"],"extraResources":[{"from":"build/n3n","to":"engine"}],"directories":{"output":"release"},"linux":{"target":["deb","rpm","AppImage"],"category":"Development","maintainer":"Truth-Within"},"win":{"target":"nsis"},"nsis":{"oneClick":false,"allowToChangeInstallationDirectory":true}}
+  "name": "nodin",
+  "version": "0.1.0-dev.1",
+  "private": true,
+  "description": "NodusWithin local-first automation desktop",
+  "author": "Truth-Within",
+  "license": "UNLICENSED",
+  "main": "apps/desktop/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "python3 -m unittest discover -s tests -v",
+    "pack": "electron-builder --dir",
+    "dist:linux": "electron-builder --linux AppImage && python3 scripts/package_linux.py",
+    "dist:windows": "electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "42.11.18",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "dev.nodin.desktop",
+    "productName": "nodin",
+    "files": [
+      "apps/desktop/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "build/n3n",
+        "to": "engine"
+      }
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "linux": {
+      "target": [
+        "deb",
+        "rpm",
+        "AppImage"
+      ],
+      "category": "Development",
+      "maintainer": "Truth-Within",
+      "desktop": {
+        "entry": {
+          "Name": "nodin",
+          "Comment": "NodusWithin local automation",
+          "Categories": "Development;Utility;"
+        }
+      },
+      "icon": "apps/desktop/icon.png",
+      "syncDesktopName": true
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  },
+  "overrides": {
+    "minimatch@>=7.0.0 <11.0.1": "11.0.1"
+  },
+  "desktopName": "nodin"
 }

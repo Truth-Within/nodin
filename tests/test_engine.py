@@ -187,6 +187,33 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(r['nodes']['h']['output']['body'],{'ok':True})
         finally:server.shutdown();server.server_close();thread.join()
 
+    def test_workflow_deadline_interrupts_delay(self):
+        w=workflow([node('delay','flow.delay',{'seconds':30})])
+        w['settings']={'timeout':1}
+        started=time.monotonic()
+        self.assertEqual(self.run_wf(w)['status'],'timed_out')
+        self.assertLess(time.monotonic()-started,4)
+
+    def test_edit_revokes_host_grants(self):
+        w=workflow([node('a','data.identity')])
+        self.engine.save(w)
+        self.store.grant('test',{'write':[str(self.root)]})
+        w['nodes'][0]['type']='file.write'
+        w['nodes'][0]['parameters']={'path':str(self.root/'bad'),'text':'bad'}
+        self.engine.save(w)
+        self.assertEqual(self.store.grants('test'),{})
+        self.assertEqual(self.wait(self.engine.submit('test')['id'])['status'],'failed')
+        self.assertFalse((self.root/'bad').exists())
+
+    def test_recovery_finds_runs_outside_history_window(self):
+        self.engine.close()
+        for i in range(110):
+            self.store.checkpoint({'id':str(i),'workflow_id':'test','status':'running' if i==0 else 'succeeded','created':i})
+        self.assertEqual(len(self.store.runs()),100)
+        self.engine=Engine(self.store)
+        self.assertEqual(self.store.run('0')['status'],'interrupted')
+        self.assertEqual(self.store.runs({'running'}),[])
+
     def test_database_backup(self):
         self.engine.save(workflow([node('a','data.identity')]))
         path=self.root/'backup.sqlite'

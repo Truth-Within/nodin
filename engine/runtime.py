@@ -19,7 +19,7 @@ class Engine:
         self.stop = threading.Event()
         self.thread = None
         # Never silently replay an uncertain side effect after a crash.
-        for run in store.runs():
+        for run in store.runs({'running'}):
             if run['status'] == 'running':
                 run['status'] = 'interrupted'
                 run['error'] = 'Engine stopped during execution; inspect side effects before explicit resume.'
@@ -88,7 +88,7 @@ class Engine:
             errors = self.validate(wf)
             if errors:
                 raise ValueError('; '.join(errors))
-            if sum(r['status'] == 'queued' for r in self.store.runs()) >= 80:
+            if len(self.store.runs({'queued'})) >= 80:
                 raise ValueError('Execution queue is full')
             run = {'id': uuid.uuid4().hex, 'workflow_id': id, 'workflow': wf, 'input': data,
                    'status': 'queued', 'nodes': {}, 'created': time.time(), 'idempotencyKey': key, 'approved': []}
@@ -114,7 +114,7 @@ class Engine:
     def _coordinate(self):
         while not self.stop.wait(.1):
             with self.lock:
-                for run in reversed(self.store.runs()):
+                for run in self.store.runs({'queued'}):
                     if run['status'] == 'queued' and run['id'] not in self.active and len(self.active) < self.limit:
                         cancel = threading.Event()
                         self.active[run['id']] = cancel

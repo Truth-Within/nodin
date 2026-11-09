@@ -52,8 +52,9 @@ app.whenReady().then(async()=>{
   if(process.env.NODIN_SMOKE_OUTPUT){
     const dest=process.env.NODIN_SMOKE_OUTPUT;
     await new Promise(resolve=>setTimeout(resolve,1500));
+    const functional = process.env.NODIN_SMOKE_INTERACT ? await require('./smoke.cjs')(win,rpc) : null;
     const snapshot=await win.webContents.executeJavaScript('({title:document.title,nodes:document.querySelectorAll(".node").length,library:document.querySelectorAll(".library-item").length,errors:document.getElementById("toast").textContent})');
-    fs.writeFileSync(dest+'.json',JSON.stringify(snapshot,null,2));
+    fs.writeFileSync(dest+'.json',JSON.stringify({...snapshot,functional},null,2));
     fs.writeFileSync(dest+'.png',(await win.webContents.capturePage()).toPNG());
     app.quit();
   }

@@ -77,9 +77,14 @@ class Store:
             raise ValueError('Execution not found')
         return json.loads(row['body'])
 
-    def runs(self):
+    def runs(self, statuses=None):
         with self.connect() as c:
-            return [json.loads(r['body']) for r in c.execute('SELECT body FROM runs ORDER BY created DESC LIMIT 100')]
+            if statuses:
+                marks = ','.join('?' for _ in statuses)
+                rows = c.execute('SELECT body FROM runs WHERE status IN (' + marks + ') ORDER BY created', tuple(statuses))
+            else:
+                rows = c.execute('SELECT body FROM runs ORDER BY created DESC LIMIT 100')
+            return [json.loads(r['body']) for r in rows]
 
     def checkpoint(self, run):
         run['updated'] = time.time()

@@ -83,6 +83,7 @@ async function refresh(){
   const latest=runs.find(r=>r.workflow_id===wf.id);if(latest){runState=latest.nodes;render();}
 }
 $('search').oninput=library;
+$('name').oninput=()=>{wf.name=$('name').value;};
 $('workflows').onchange=guard(async()=>{await load(await api.call('workflow.get',{id:$('workflows').value}));await refresh();});
 $('viewport').ondragover=e=>e.preventDefault();
 $('viewport').ondrop=e=>{e.preventDefault();const type=e.dataTransfer.getData('text/plain');if(!catalog.some(n=>n.type===type))return;const rect=$('viewport').getBoundingClientRect();add(type,[(e.clientX-rect.left-pan[0])/zoom,(e.clientY-rect.top-pan[1])/zoom]);};
