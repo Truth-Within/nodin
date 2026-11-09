@@ -30,7 +30,14 @@ enum Action {
         #[command(subcommand)]
         command: WorkflowAction,
     },
-    Runs,
+    Runs {
+        #[command(subcommand)]
+        command: Option<RunAction>,
+    },
+    Engine {
+        #[command(subcommand)]
+        command: EngineAction,
+    },
     Integrations {
         #[command(subcommand)]
         command: ListAction,
@@ -39,6 +46,16 @@ enum Action {
         #[command(subcommand)]
         command: ListAction,
     },
+}
+#[derive(Subcommand)]
+enum RunAction {
+    List,
+    Get { id: String },
+    Approve { id: String },
+}
+#[derive(Subcommand)]
+enum EngineAction {
+    Stop,
 }
 #[derive(Subcommand)]
 enum ListAction {
@@ -60,6 +77,9 @@ enum WorkflowAction {
         id: String,
         #[arg(long, default_value = "null")]
         input: String,
+    },
+    Unschedule {
+        id: String,
     },
     Schedule {
         id: String,
@@ -107,8 +127,23 @@ async fn run() -> Result<()> {
                 return Ok(());
             }
             WorkflowAction::Schedule { id, every } => engine.schedule(&id, every)?,
+            WorkflowAction::Unschedule { id } => engine.unschedule(&id)?,
         },
-        Action::Runs => json!(engine.runs()?),
+        Action::Runs { command } => match command.unwrap_or(RunAction::List) {
+            RunAction::List => json!(engine.runs()?),
+            RunAction::Get { id } => engine.run_record(&id)?,
+            RunAction::Approve { id } => {
+                let result = engine.approve(&id).await?;
+                println!("{}", serde_json::to_string_pretty(&result)?);
+                if result["status"] != "succeeded" {
+                    std::process::exit(2)
+                }
+                return Ok(());
+            }
+        },
+        Action::Engine {
+            command: EngineAction::Stop,
+        } => engine.stop_service()?,
         Action::Integrations { .. } => json!(nodin_core::TYPES),
         Action::Plugins { .. } => json!(engine.plugins()?),
         Action::Serve => {

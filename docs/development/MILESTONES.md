@@ -22,3 +22,13 @@
 - Native Fedora Tauri window loaded a CLI-created graph, executed it through the UI and persisted a successful result visible to the CLI. Evidence: tauri-runtime.json.
 - Four-target GitHub Actions configuration added; remote runtime/build results pending.
 - This migration has fewer integrations than the archived prototype; the status matrix explicitly tracks that gap.
+
+## Native execution controls
+- Separate feature branch `feature/native-execution-controls`.
+- Explicit approval resumption from immutable workflow/input snapshot, durable approval trace, atomic multi-client claim.
+- Graceful detached service stop and schedule removal.
+- Workflow/node metadata and editor timeout/retry preservation.
+- Follow-up validation is recorded in rust-controls-tests.txt and tauri-controls-runtime.json, separately from the initial seven-test milestone.
+- Baseline native package smoke checks are in packaged-launch.json; they prove processes started, not full installer interaction.
+
+- Control follow-up evidence: 13 native tests pass; native desktop approval/metadata smoke passes. Baseline commit 3c695c8 passed all four hosted platforms; release-archive follow-up 37d7f4d is being checked separately.

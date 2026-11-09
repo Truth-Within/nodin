@@ -4,6 +4,7 @@ import hashlib
 import json
 import pathlib
 import shutil
+import subprocess
 import tarfile
 import zipfile
 
@@ -35,6 +36,8 @@ for source,name in [('README.md','README.md'),('docs/development/RUST-STATUS.md'
 for notice in ['THIRD-PARTY-NOTICES.txt','dependency-inventory.json']:
     source=root/'docs/development'/notice
     if source.exists():shutil.copy2(source,out/notice)
+commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()
+(out/'PROVENANCE.json').write_text(json.dumps({'sourceVersion':version,'target':a.target,'commit':commit,'developmentBuild':True},indent=2)+'\n')
 checksums=[]
 for item in sorted(out.iterdir()):
     if item.is_file() and item.name!='SHA256SUMS':checksums.append(hashlib.file_digest(item.open('rb'),'sha256').hexdigest()+'  '+item.name)

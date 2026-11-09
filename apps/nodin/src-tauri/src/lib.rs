@@ -25,6 +25,11 @@ async fn engine_call(
                     .await?
             }
             "runs" => json!(engine.runs()?),
+            "approve" => {
+                engine
+                    .approve(payload["id"].as_str().unwrap_or_default())
+                    .await?
+            }
             "integrations" => json!(nodin_core::TYPES),
             _ => return Err(anyhow::anyhow!("Unknown engine operation")),
         })

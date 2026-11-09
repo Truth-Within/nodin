@@ -26,3 +26,81 @@ fn native_cli_persists_and_runs() {
     assert!(String::from_utf8_lossy(&call(vec!["runs"]).stdout).contains("succeeded"));
     assert!(!call(vec!["workflow", "run", "absent"]).status.success());
 }
+
+#[test]
+fn approval_cli_reports_execution_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("approval.json");
+    std::fs::write(&path,r#"{"schemaVersion":1,"id":"approval","name":"Approval","nodes":[{"id":"a","type":"flow.approval"},{"id":"b","type":"flow.fail"}],"connections":[{"from":"a","to":"b"}]}"#).unwrap();
+    let call = |args: Vec<&str>| {
+        Command::new(env!("CARGO_BIN_EXE_n3n"))
+            .arg("--home")
+            .arg(dir.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert!(call(vec!["workflow", "import", path.to_str().unwrap()])
+        .status
+        .success());
+    let paused = call(vec!["workflow", "run", "approval"]);
+    assert_eq!(paused.status.code(), Some(2));
+    let run: serde_json::Value = serde_json::from_slice(&paused.stdout).unwrap();
+    let approved = call(vec!["runs", "approve", run["id"].as_str().unwrap()]);
+    assert_eq!(approved.status.code(), Some(2));
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&approved.stdout).unwrap()["status"],
+        "failed"
+    );
+    assert!(call(vec!["engine", "stop"]).status.success());
+}
+
+#[test]
+fn detached_native_service_schedules_and_stops() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("timer.json");
+    std::fs::write(&path,r#"{"schemaVersion":1,"id":"timer","name":"Timer","nodes":[{"id":"a","type":"data.identity"}]}"#).unwrap();
+    let call = |args: Vec<&str>| {
+        Command::new(env!("CARGO_BIN_EXE_n3n"))
+            .arg("--home")
+            .arg(dir.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert!(call(vec!["workflow", "import", path.to_str().unwrap()])
+        .status
+        .success());
+    assert!(call(vec!["workflow", "schedule", "timer", "--every", "1"])
+        .status
+        .success());
+    let started = call(vec!["up", "--detach"]);
+    let engine = nodin_core::Engine::open(dir.path()).unwrap();
+    let mut completed = false;
+    for _ in 0..100 {
+        if !engine.runs().unwrap().is_empty() {
+            completed = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let duplicate = call(vec!["up", "--detach"]);
+    let stop = call(vec!["engine", "stop"]);
+    let mut stopped = false;
+    for _ in 0..100 {
+        if engine.lock_service().is_ok() {
+            stopped = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(
+        started.status.success(),
+        "{}",
+        String::from_utf8_lossy(&started.stderr)
+    );
+    assert!(completed, "Scheduled execution did not persist");
+    assert!(String::from_utf8_lossy(&duplicate.stdout).contains("already_running"));
+    assert!(stop.status.success());
+    assert!(stopped, "Service did not release its lock after stop");
+}

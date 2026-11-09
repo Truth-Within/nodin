@@ -1,0 +1,16 @@
+[
+  {
+    "artifact": "nodin",
+    "process_group_alive_after_8_seconds": true,
+    "launcher_exit": null,
+    "scope": "Process launch only; no assertion of installer interaction or rendered GUI",
+    "output": ""
+  },
+  {
+    "artifact": "nodin_0.2.0_amd64.AppImage",
+    "process_group_alive_after_8_seconds": true,
+    "launcher_exit": null,
+    "scope": "Process launch only; no assertion of installer interaction or rendered GUI",
+    "output": ""
+  }
+]
