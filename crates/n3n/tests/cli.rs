@@ -146,3 +146,29 @@ fn native_plugin_cli_lifecycle() {
     assert!(call(vec!["plugins", "remove", "sample"]).status.success());
     assert!(!call(vec!["workflow", "run", "sample"]).status.success());
 }
+
+#[test]
+fn native_cli_cancels_waiting_execution() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cancel.json");
+    std::fs::write(&path,r#"{"schemaVersion":1,"id":"cancel","name":"Cancel","nodes":[{"id":"gate","type":"flow.approval"}]}"#).unwrap();
+    let call = |args: Vec<&str>| {
+        Command::new(env!("CARGO_BIN_EXE_n3n"))
+            .arg("--home")
+            .arg(dir.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert!(call(vec!["workflow", "import", path.to_str().unwrap()])
+        .status
+        .success());
+    let waiting: serde_json::Value =
+        serde_json::from_slice(&call(vec!["workflow", "run", "cancel"]).stdout).unwrap();
+    let id = waiting["id"].as_str().unwrap();
+    assert!(call(vec!["runs", "cancel", id]).status.success());
+    let record: serde_json::Value =
+        serde_json::from_slice(&call(vec!["runs", "get", id]).stdout).unwrap();
+    assert_eq!(record["status"], "cancelled");
+    assert!(!call(vec!["runs", "approve", id]).status.success());
+}

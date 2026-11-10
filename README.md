@@ -33,6 +33,7 @@ n3n runs approve EXECUTION_ID
 n3n engine stop
 n3n workflow unschedule rust-hello
 n3n integrations list
+n3n runs cancel RUN_ID
 n3n plugins list
 ```
 

@@ -179,7 +179,9 @@ impl Engine {
           CREATE TABLE IF NOT EXISTS schedules(id TEXT PRIMARY KEY,interval REAL,next REAL);
           CREATE TABLE IF NOT EXISTS plugins(id TEXT PRIMARY KEY,body TEXT);
           CREATE TABLE IF NOT EXISTS service_control(id INTEGER PRIMARY KEY,stop INTEGER NOT NULL);
-          INSERT OR IGNORE INTO migrations VALUES(2);")?;
+          INSERT OR IGNORE INTO migrations VALUES(2);
+          CREATE TABLE IF NOT EXISTS cancellations(id TEXT PRIMARY KEY,requested REAL NOT NULL);
+          INSERT OR IGNORE INTO migrations VALUES(3);")?;
         Ok(Self {
             db: Arc::new(Mutex::new(db)),
             root: root.as_ref().to_owned(),
@@ -286,8 +288,79 @@ impl Engine {
         }
         self.execute_run(w, r["input"].clone(), r).await
     }
+    pub fn cancel(&self, id: &str) -> Result<Value> {
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let body: String = tx
+            .query_row("SELECT body FROM runs WHERE id=?", [id], |row| row.get(0))
+            .context("Execution not found")?;
+        let mut record: Value = serde_json::from_str(&body)?;
+        let status = record["status"].as_str().unwrap_or_default();
+        if !["running", "waiting_approval"].contains(&status) {
+            bail!("Only running or waiting executions can be cancelled")
+        }
+        tx.execute(
+            "INSERT OR IGNORE INTO cancellations VALUES(?,?)",
+            params![id, now()],
+        )?;
+        if status == "waiting_approval" {
+            record["status"] = json!("cancelled");
+            record["finished"] = json!(now());
+            record.as_object_mut().unwrap().remove("waitingNode");
+            tx.execute(
+                "UPDATE runs SET status='cancelled',body=? WHERE id=?",
+                params![record.to_string(), id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(json!({"id":id,"status":"cancellation_requested"}))
+    }
+    fn cancellation_requested(&self, id: &str) -> Result<bool> {
+        Ok(self.db.lock().unwrap().query_row(
+            "SELECT COUNT(*) FROM cancellations WHERE id=?",
+            [id],
+            |row| row.get::<_, i64>(0),
+        )? > 0)
+    }
+    async fn wait_for_cancellation(&self, id: &str) -> Result<()> {
+        loop {
+            if self.cancellation_requested(id)? {
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+    fn finish_run(&self, record: &mut Value) -> Result<()> {
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let cancelled: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM cancellations WHERE id=?",
+            [record["id"].as_str()],
+            |row| row.get(0),
+        )?;
+        if cancelled > 0 {
+            record["status"] = json!("cancelled");
+            record.as_object_mut().unwrap().remove("waitingNode");
+            for node in record["nodes"].as_object_mut().unwrap().values_mut() {
+                if node["status"] == "running" {
+                    node["status"] = json!("cancelled");
+                }
+            }
+        }
+        tx.execute(
+            "UPDATE runs SET status=?,body=? WHERE id=?",
+            params![
+                record["status"].as_str(),
+                record.to_string(),
+                record["id"].as_str()
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
     async fn execute_run(&self, w: Workflow, input: Value, mut r: Value) -> Result<Value> {
         let order = validate(&w)?;
+        let run_id = r["id"].as_str().context("Missing execution id")?.to_owned();
         let seconds = w.settings["timeout"]
             .as_f64()
             .unwrap_or(3600.0)
@@ -375,26 +448,36 @@ impl Engine {
             r["status"] = json!("succeeded");
             Ok(())
         };
-        match tokio::time::timeout(Duration::from_secs_f64(seconds), work).await {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => {
-                r["status"] = json!("failed");
-                r["error"] = json!(e.to_string());
+        let outcome = tokio::select! {
+            result = tokio::time::timeout(Duration::from_secs_f64(seconds), work) => Some(result),
+            cancelled = self.wait_for_cancellation(&run_id) => {cancelled?; None},
+        };
+        match outcome {
+            None => {
+                r["status"] = json!("cancelled");
             }
-            Err(_) => {
-                r["status"] = json!("timed_out");
-                r["error"] = json!("Workflow deadline exceeded");
-            }
+            Some(result) => match result {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => {
+                    r["status"] = json!("failed");
+                    r["error"] = json!(e.to_string());
+                }
+                Err(_) => {
+                    r["status"] = json!("timed_out");
+                    r["error"] = json!("Workflow deadline exceeded");
+                }
+            },
         }
-        if r["status"] == "timed_out" {
+        if r["status"] == "timed_out" || r["status"] == "cancelled" {
+            let terminal = r["status"].clone();
             for (_, n) in r["nodes"].as_object_mut().unwrap() {
                 if n["status"] == "running" {
-                    n["status"] = json!("timed_out")
+                    n["status"] = terminal.clone();
                 }
             }
         }
         r["finished"] = json!(now());
-        self.checkpoint(&r)?;
+        self.finish_run(&mut r)?;
         Ok(r)
     }
     pub fn schedule(&self, id: &str, interval: f64) -> Result<Value> {

@@ -354,6 +354,24 @@ function App() {
           <h2>Execution history</h2>
           <button onClick={() => refresh().catch(report)}>Refresh</button>
           {runs
+            .filter((r) => ["running", "waiting_approval"].includes(r.status))
+            .map((r) => (
+              <button
+                key={"cancel-" + r.id}
+                onClick={async () => {
+                  try {
+                    await rpc("cancel", { id: r.id });
+                    setMessage("Cancellation requested");
+                    await refresh();
+                  } catch (e) {
+                    report(e);
+                  }
+                }}
+              >
+                Cancel {r.workflow_id} ({r.id.slice(0, 8)})
+              </button>
+            ))}
+          {runs
             .filter((r) => r.status === "waiting_approval")
             .map((r) => (
               <button

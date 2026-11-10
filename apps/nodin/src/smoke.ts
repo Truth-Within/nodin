@@ -126,6 +126,35 @@ export async function runSmoke() {
           (b) => b.textContent === "plugin.smoke-plugin",
         ),
     );
+    const waiting = await invoke<any>("engine_call", {
+      method: "run",
+      payload: { id: "smoke-approval", input: null },
+    });
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.textContent === "Refresh")!
+      .click();
+    await until(() =>
+      Array.from(document.querySelectorAll("button")).some((b) =>
+        b.textContent?.startsWith("Cancel smoke-approval"),
+      ),
+    );
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.textContent?.startsWith("Cancel smoke-approval"))!
+      .click();
+    await until(
+      () =>
+        !Array.from(document.querySelectorAll("button")).some((b) =>
+          b.textContent?.startsWith("Cancel smoke-approval"),
+        ),
+    );
+    const cancelledHistory = await invoke<any[]>("engine_call", {
+      method: "runs",
+      payload: {},
+    });
+    if (
+      cancelledHistory.find((r) => r.id === waiting.id)?.status !== "cancelled"
+    )
+      throw new Error("UI cancellation did not persist");
     await invoke("smoke_finish", {
       report: {
         passed: true,
@@ -141,6 +170,7 @@ export async function runSmoke() {
           "desktop installs declarative plugin and refreshes node library",
           "installed plugin executes through shared Rust engine",
           "desktop removes plugin and refreshes node library",
+          "desktop cancels waiting execution and persists cancelled status",
         ],
       },
     });
