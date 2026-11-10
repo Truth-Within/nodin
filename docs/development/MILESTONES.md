@@ -32,3 +32,9 @@
 - Baseline native package smoke checks are in packaged-launch.json; they prove processes started, not full installer interaction.
 
 - Control follow-up evidence: 13 native tests pass; native desktop approval/metadata smoke passes. Baseline commit 3c695c8 passed all four hosted platforms; release-archive follow-up 37d7f4d is being checked separately.
+
+## User installation and Windows formatting repair — 2026-11-10
+
+PR #1 merged into main as f4c63791a23acc0f08063287223fb36bc2ec8600 after all four hosted checks passed. PR #2 carries execution controls at ef4e782; Ubuntu and both macOS targets passed, while Windows stopped at Prettier before native tests. All five frontend files were flagged only on Windows. Added explicit LF checkout attributes so formatting is consistent across platforms; hosted verification of the repair remains pending.
+
+Built DEB, RPM and AppImage for ef4e782 (controls-packages.txt). Added a non-overwriting Linux user installer, validated its desktop entry, verified repeat installation is refused, installed under ~/.local and ran rust-hello through the installed native CLI successfully. Installed desktop stayed alive for the bounded eight-second launch check with no error output. See user-install.json; this is not a new interactive GUI test. Updated installation/uninstallation instructions and dependency notices (533 entries; 124 uncached dependencies remain uninspected).
