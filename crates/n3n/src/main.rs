@@ -44,7 +44,7 @@ enum Action {
     },
     Plugins {
         #[command(subcommand)]
-        command: ListAction,
+        command: PluginAction,
     },
 }
 #[derive(Subcommand)]
@@ -60,6 +60,21 @@ enum EngineAction {
 #[derive(Subcommand)]
 enum ListAction {
     List,
+}
+#[derive(Subcommand)]
+enum PluginAction {
+    List,
+    Install {
+        path: PathBuf,
+        #[arg(long)]
+        replace: bool,
+    },
+    Remove {
+        id: String,
+    },
+    Validate {
+        path: PathBuf,
+    },
 }
 #[derive(Subcommand)]
 enum WorkflowAction {
@@ -114,7 +129,7 @@ async fn run() -> Result<()> {
             }
             WorkflowAction::Export { id } => serde_json::to_value(engine.workflow(&id)?)?,
             WorkflowAction::Validate { id } => {
-                json!({"order":nodin_core::validate(&engine.workflow(&id)?)?})
+                json!({"order":engine.validate_workflow(&engine.workflow(&id)?)?})
             }
             WorkflowAction::Run { id, input } => {
                 let result = engine
@@ -144,8 +159,19 @@ async fn run() -> Result<()> {
         Action::Engine {
             command: EngineAction::Stop,
         } => engine.stop_service()?,
-        Action::Integrations { .. } => json!(nodin_core::TYPES),
-        Action::Plugins { .. } => json!(engine.plugins()?),
+        Action::Integrations { .. } => json!(engine.integrations()?),
+        Action::Plugins { command } => match command {
+            PluginAction::List => json!(engine.plugins()?),
+            PluginAction::Remove { id } => engine.remove_plugin(&id)?,
+            PluginAction::Install { path, replace } => {
+                engine.install_plugin(&read_plugin(path)?, replace)?
+            }
+            PluginAction::Validate { path } => {
+                let plugin = read_plugin(path)?;
+                plugin.validate()?;
+                json!({"valid":true,"id":plugin.id})
+            }
+        },
         Action::Serve => {
             engine.serve().await?;
             return Ok(());
@@ -195,4 +221,15 @@ async fn run() -> Result<()> {
     };
     println!("{}", serde_json::to_string_pretty(&value)?);
     Ok(())
+}
+fn read_plugin(path: PathBuf) -> Result<nodin_core::Plugin> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(256 * 1024 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > 256 * 1024 {
+        bail!("Plugin manifest exceeds 256 KiB")
+    }
+    Ok(serde_json::from_slice(&bytes)?)
 }

@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "rust-plugin",
+  "name": "Installed greeting integration",
+  "nodes": [{"id": "greeting", "type": "plugin.greeting"}],
+  "connections": [],
+  "settings": {"timeout": 30}
+}

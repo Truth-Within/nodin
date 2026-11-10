@@ -74,6 +74,58 @@ export async function runSmoke() {
     ) as any;
     if (hello?.workflow?.settings?.timeout !== 30)
       throw new Error("Editor did not preserve workflow timeout");
+    document.querySelector("details")!.open = true;
+    const manifest = document.querySelector<HTMLTextAreaElement>(
+      '[aria-label="Plugin manifest JSON"]',
+    )!;
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )!.set!.call(
+      manifest,
+      JSON.stringify({
+        schemaVersion: 1,
+        id: "smoke-plugin",
+        name: "Smoke plugin",
+        version: "1.0.0",
+        base: "data.set",
+        parameters: { value: 42 },
+      }),
+    );
+    manifest.dispatchEvent(new Event("input", { bubbles: true }));
+    await pause();
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.textContent === "Install integration")!
+      .click();
+    await until(() =>
+      Array.from(document.querySelectorAll("button.library")).some(
+        (b) => b.textContent === "plugin.smoke-plugin",
+      ),
+    );
+    await invoke("engine_call", {
+      method: "save",
+      payload: {
+        schemaVersion: 1,
+        id: "plugin-smoke",
+        name: "Plugin smoke",
+        nodes: [{ id: "n", type: "plugin.smoke-plugin" }],
+      },
+    });
+    const pluginRun = await invoke<any>("engine_call", {
+      method: "run",
+      payload: { id: "plugin-smoke", input: null },
+    });
+    if (pluginRun.nodes.n.output !== 42)
+      throw new Error("Installed plugin did not execute");
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.textContent === "Remove smoke-plugin")!
+      .click();
+    await until(
+      () =>
+        !Array.from(document.querySelectorAll("button.library")).some(
+          (b) => b.textContent === "plugin.smoke-plugin",
+        ),
+    );
     await invoke("smoke_finish", {
       report: {
         passed: true,
@@ -86,6 +138,9 @@ export async function runSmoke() {
           "Rust execution succeeded",
           "shared SQLite history inspected",
           "approval button resumes persisted checkpoint",
+          "desktop installs declarative plugin and refreshes node library",
+          "installed plugin executes through shared Rust engine",
+          "desktop removes plugin and refreshes node library",
         ],
       },
     });
