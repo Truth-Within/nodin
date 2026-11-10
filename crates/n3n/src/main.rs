@@ -1,0 +1,163 @@
+use anyhow::{bail, Result};
+use clap::{Parser, Subcommand};
+use nodin_core::{Engine, Workflow};
+use serde_json::{json, Value};
+use std::{
+    path::PathBuf,
+    process::{Command, Stdio},
+};
+#[derive(Parser)]
+#[command(name = "n3n", version, about = "NodusWithin native automation CLI")]
+struct Cli {
+    #[arg(long, global = true)]
+    json: bool,
+    #[arg(long, global = true)]
+    home: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Action,
+}
+#[derive(Subcommand)]
+enum Action {
+    Doctor,
+    Up {
+        #[arg(long)]
+        detach: bool,
+    },
+    #[command(hide = true)]
+    Serve,
+    Dev,
+    Workflow {
+        #[command(subcommand)]
+        command: WorkflowAction,
+    },
+    Runs,
+    Integrations {
+        #[command(subcommand)]
+        command: ListAction,
+    },
+    Plugins {
+        #[command(subcommand)]
+        command: ListAction,
+    },
+}
+#[derive(Subcommand)]
+enum ListAction {
+    List,
+}
+#[derive(Subcommand)]
+enum WorkflowAction {
+    List,
+    Import {
+        path: PathBuf,
+    },
+    Export {
+        id: String,
+    },
+    Validate {
+        id: String,
+    },
+    Run {
+        id: String,
+        #[arg(long, default_value = "null")]
+        input: String,
+    },
+    Schedule {
+        id: String,
+        #[arg(long)]
+        every: f64,
+    },
+}
+#[tokio::main]
+async fn main() {
+    if let Err(e) = run().await {
+        eprintln!("{}", json!({"error":e.to_string()}));
+        std::process::exit(1)
+    }
+}
+async fn run() -> Result<()> {
+    let cli = Cli::parse();
+    let root = cli.home.unwrap_or_else(nodin_core::home);
+    let engine = Engine::open(&root)?;
+    let value = match cli.command {
+        Action::Doctor => {
+            json!({"product":"nodin","architecture":"NodusWithin","version":env!("CARGO_PKG_VERSION"),"engine":"Rust/Tokio","database":root.join("nodin-rust.sqlite"),"platform":std::env::consts::OS,"cpu":std::env::consts::ARCH,"nodeRequired":false})
+        }
+        Action::Workflow { command } => match command {
+            WorkflowAction::List => json!(engine.list()?),
+            WorkflowAction::Import { path } => {
+                let bytes = std::fs::read(path)?;
+                if bytes.len() > 4 * 1024 * 1024 {
+                    bail!("Workflow exceeds 4 MiB")
+                };
+                let w: Workflow = serde_json::from_slice(&bytes)?;
+                engine.save(&w)?
+            }
+            WorkflowAction::Export { id } => serde_json::to_value(engine.workflow(&id)?)?,
+            WorkflowAction::Validate { id } => {
+                json!({"order":nodin_core::validate(&engine.workflow(&id)?)?})
+            }
+            WorkflowAction::Run { id, input } => {
+                let result = engine
+                    .run(&id, serde_json::from_str::<Value>(&input)?)
+                    .await?;
+                println!("{}", serde_json::to_string_pretty(&result)?);
+                if result["status"] != "succeeded" {
+                    std::process::exit(2)
+                };
+                return Ok(());
+            }
+            WorkflowAction::Schedule { id, every } => engine.schedule(&id, every)?,
+        },
+        Action::Runs => json!(engine.runs()?),
+        Action::Integrations { .. } => json!(nodin_core::TYPES),
+        Action::Plugins { .. } => json!(engine.plugins()?),
+        Action::Serve => {
+            engine.serve().await?;
+            return Ok(());
+        }
+        Action::Up { detach } => {
+            if !detach {
+                engine.serve().await?;
+                return Ok(());
+            }
+            if engine.lock_service().is_err() {
+                json!({"status":"already_running"})
+            } else {
+                let log = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(root.join("rust-engine.log"))?;
+                let mut command = Command::new(std::env::current_exe()?);
+                command
+                    .arg("--home")
+                    .arg(&root)
+                    .arg("serve")
+                    .stdin(Stdio::null())
+                    .stdout(log.try_clone()?)
+                    .stderr(log);
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    command.creation_flags(0x08000000);
+                }
+                let mut child = command.spawn()?;
+                tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                if let Some(status) = child.try_wait()? {
+                    bail!("Engine failed to start: {status}")
+                }
+                json!({"status":"started","pid":child.id()})
+            }
+        }
+        Action::Dev => {
+            let status = Command::new(if cfg!(windows) { "npm.cmd" } else { "npm" })
+                .args(["run", "dev"])
+                .status()?;
+            if !status.success() {
+                bail!("Desktop development launcher failed")
+            };
+            return Ok(());
+        }
+    };
+    println!("{}", serde_json::to_string_pretty(&value)?);
+    Ok(())
+}

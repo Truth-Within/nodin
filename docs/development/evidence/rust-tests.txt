@@ -1,0 +1,40 @@
+    Blocking waiting for file lock on build directory
+   Compiling nodin-core v0.2.0-dev.1 (/home/benji/Downloads/The_Look_Through_Studio_Claude_Project_Package_CORRECTED-1/nodin/crates/nodin-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 50s
+     Running unittests src/main.rs (target/debug/deps/n3n-478e8c9a859e4dd8)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cli.rs (target/debug/deps/cli-a74d3dc8f87d3597)
+
+running 1 test
+test native_cli_persists_and_runs ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running unittests src/lib.rs (target/debug/deps/nodin_core-1f00a3aed1f0a6cf)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/engine.rs (target/debug/deps/engine-146c7e4b196a0490)
+
+running 6 tests
+test rejects_cycle_unknown_node_and_invalid_ports ... ok
+test branching_skips_failure ... ok
+test persisted_order_and_expressions ... ok
+test map_template_and_retry ... ok
+test timeout_and_approval ... ok
+test background_schedule_and_single_instance ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.26s
+
+   Doc-tests nodin_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

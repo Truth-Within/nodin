@@ -1,0 +1,63 @@
+use nodin_core::{Engine, Workflow};
+use serde_json::{json, Value};
+#[tauri::command]
+async fn engine_call(
+    engine: tauri::State<'_, Engine>,
+    method: String,
+    payload: Value,
+) -> Result<Value, String> {
+    async {
+        Ok::<Value, anyhow::Error>(match method.as_str() {
+            "list" => json!(engine.list()?),
+            "get" => {
+                serde_json::to_value(engine.workflow(payload["id"].as_str().unwrap_or_default())?)?
+            }
+            "save" => {
+                let w: Workflow = serde_json::from_value(payload)?;
+                engine.save(&w)?
+            }
+            "run" => {
+                engine
+                    .run(
+                        payload["id"].as_str().unwrap_or_default(),
+                        payload["input"].clone(),
+                    )
+                    .await?
+            }
+            "runs" => json!(engine.runs()?),
+            "integrations" => json!(nodin_core::TYPES),
+            _ => return Err(anyhow::anyhow!("Unknown engine operation")),
+        })
+    }
+    .await
+    .map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn smoke_enabled() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("NODIN_SMOKE_REPORT").is_some()
+}
+#[tauri::command]
+fn smoke_finish(app: tauri::AppHandle, report: Value) -> Result<(), String> {
+    if !smoke_enabled() {
+        return Err("Smoke instrumentation disabled".into());
+    }
+    let path = std::env::var_os("NODIN_SMOKE_REPORT").ok_or("Missing report destination")?;
+    std::fs::write(
+        path,
+        serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    app.exit(if report["passed"] == true { 0 } else { 1 });
+    Ok(())
+}
+pub fn run() {
+    tauri::Builder::default()
+        .manage(Engine::open(nodin_core::home()).expect("Cannot open nodin state"))
+        .invoke_handler(tauri::generate_handler![
+            engine_call,
+            smoke_enabled,
+            smoke_finish
+        ])
+        .run(tauri::generate_context!())
+        .expect("Desktop launch failed");
+}

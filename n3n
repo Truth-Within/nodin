@@ -1,0 +1,3 @@
+#!/bin/sh
+# Source-development convenience only. Release distributions use the native binary.
+exec cargo run --quiet -p n3n -- "$@"
