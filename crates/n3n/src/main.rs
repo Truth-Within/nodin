@@ -173,6 +173,7 @@ async fn run() -> Result<()> {
                 #[cfg(windows)]
                 {
                     use std::os::windows::process::CommandExt;
+                    detach_standard_handles()?;
                     command.creation_flags(0x08000000);
                 }
                 let mut child = command.spawn()?;
@@ -194,5 +195,31 @@ async fn run() -> Result<()> {
         }
     };
     println!("{}", serde_json::to_string_pretty(&value)?);
+    Ok(())
+}
+
+// A service must not inherit the launcher's capture pipes: their readers wait
+// for EOF until every inherited writer closes, even after the launcher exits.
+#[cfg(windows)]
+fn detach_standard_handles() -> Result<()> {
+    use std::ffi::c_void;
+    use std::os::windows::io::AsRawHandle;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetHandleInformation(handle: *mut c_void, mask: u32, flags: u32) -> i32;
+    }
+    for handle in [
+        std::io::stdin().as_raw_handle(),
+        std::io::stdout().as_raw_handle(),
+        std::io::stderr().as_raw_handle(),
+    ] {
+        if !handle.is_null() && handle as isize != -1 {
+            // SAFETY: these are live standard handles. Only HANDLE_FLAG_INHERIT
+            // is cleared; the handles are neither closed nor transferred.
+            if unsafe { SetHandleInformation(handle, 1, 0) } == 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+        }
+    }
     Ok(())
 }
