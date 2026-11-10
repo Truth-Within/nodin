@@ -11,6 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   native:
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -43,7 +44,8 @@ jobs:
       - run: npm run format:check
       - run: cargo fmt --all -- --check
       - run: cargo clippy -p nodin-core -p n3n --locked -- -D warnings
-      - run: cargo test -p nodin-core -p n3n --locked --target ${{ matrix.target }}
+      - run: cargo test -p nodin-core -p n3n --locked --target ${{ matrix.target }} -- --nocapture
+        timeout-minutes: 10
       - run: npm run ui:build
       - run: npm audit --audit-level=high
       - run: cargo build -p n3n --release --locked --target ${{ matrix.target }}

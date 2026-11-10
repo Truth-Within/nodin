@@ -74,7 +74,9 @@ fn detached_native_service_schedules_and_stops() {
     assert!(call(vec!["workflow", "schedule", "timer", "--every", "1"])
         .status
         .success());
+    eprintln!("service lifecycle: launching detached engine");
     let started = call(vec!["up", "--detach"]);
+    eprintln!("service lifecycle: launcher exited");
     let engine = nodin_core::Engine::open(dir.path()).unwrap();
     let mut completed = false;
     for _ in 0..100 {
@@ -84,7 +86,9 @@ fn detached_native_service_schedules_and_stops() {
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
+    eprintln!("service lifecycle: checking duplicate launch");
     let duplicate = call(vec!["up", "--detach"]);
+    eprintln!("service lifecycle: requesting stop");
     let stop = call(vec!["engine", "stop"]);
     let mut stopped = false;
     for _ in 0..100 {
