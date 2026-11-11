@@ -3655,6 +3655,13 @@
   },
   {
     "ecosystem": "npm",
+    "name": "prettier",
+    "version": "3.9.10",
+    "license": "MIT",
+    "buildOnly": true
+  },
+  {
+    "ecosystem": "npm",
     "name": "react",
     "version": "19.3.1",
     "license": "MIT",

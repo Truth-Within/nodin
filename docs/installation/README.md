@@ -3,6 +3,10 @@
 These packages are incomplete developer previews. The supported workflows are limited to the current Rust node catalog. Do not substitute the archived Python/Electron installers. Source version is 0.2.0-dev.1; installer metadata is 0.2.0, with RPM release 0.dev.1, to satisfy installer version rules.
 
 ## Linux
+For a local source build, `python3 scripts/install_user_linux.py` installs the built desktop and CLI under `~/.local`, and adds **nodin (Development)** to the application menu. Python is needed for this setup script only. The installed executables do not need Python or Node. Add `~/.local/bin` to PATH if your shell does not already include it. This installer refuses to overwrite existing files. It requires the same system WebKit/GTK libraries as the native build.
+
+To uninstall this user installation, remove only its `~/.local/bin/nodin` and `~/.local/bin/n3n` symlinks, `~/.local/share/applications/nodin.desktop`, and `~/.local/lib/nodin/0.2.0-dev.1` directory. Workflow data under `~/.nodin` is retained. User installation does not configure automatic background startup.
+
 Use a package built for your distribution baseline. The local Fedora build was created on Fedora 45 x86_64 and has a direct glibc symbol requirement of at least 2.39; its system WebKit dependencies can impose newer distribution requirements. Ubuntu CI artifacts use Ubuntu 24.04. Debian variants older than these dependencies have not been validated.
 
 After checking SHA256SUMS, install the RPM using `sudo dnf install ./nodin-0.2.0-0.dev.1.x86_64.rpm` or the DEB using `sudo apt install ./nodin_0.2.0_amd64.deb`. Launch **nodin** from the application menu. Remove using `sudo dnf remove nodin` or `sudo apt remove nodin`. User workflow data is retained separately.

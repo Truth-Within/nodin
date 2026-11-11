@@ -33,6 +33,8 @@ pub struct Node {
     pub retry: Retry,
     #[serde(default)]
     pub position: Value,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Retry {
@@ -78,6 +80,8 @@ pub struct Workflow {
     pub variables: Value,
     #[serde(default)]
     pub settings: Value,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 pub fn now() -> f64 {
     SystemTime::now()
@@ -171,7 +175,9 @@ impl Engine {
           CREATE TABLE IF NOT EXISTS versions(id TEXT,version INTEGER,body TEXT,PRIMARY KEY(id,version));
           CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,workflow_id TEXT,status TEXT,body TEXT,created REAL);
           CREATE TABLE IF NOT EXISTS schedules(id TEXT PRIMARY KEY,interval REAL,next REAL);
-          CREATE TABLE IF NOT EXISTS plugins(id TEXT PRIMARY KEY,body TEXT);")?;
+          CREATE TABLE IF NOT EXISTS plugins(id TEXT PRIMARY KEY,body TEXT);
+          CREATE TABLE IF NOT EXISTS service_control(id INTEGER PRIMARY KEY,stop INTEGER NOT NULL);
+          INSERT OR IGNORE INTO migrations VALUES(2);")?;
         Ok(Self {
             db: Arc::new(Mutex::new(db)),
             root: root.as_ref().to_owned(),
@@ -234,17 +240,63 @@ impl Engine {
         )?;
         Ok(())
     }
+    pub fn run_record(&self, id: &str) -> Result<Value> {
+        let body: String = self
+            .db
+            .lock()
+            .unwrap()
+            .query_row("SELECT body FROM runs WHERE id=?", [id], |r| r.get(0))
+            .context("Execution not found")?;
+        Ok(serde_json::from_str(&body)?)
+    }
     pub async fn run(&self, id: &str, input: Value) -> Result<Value> {
         let w = self.workflow(id)?;
-        let order = validate(&w)?;
-        let mut r = json!({"id":uuid::Uuid::new_v4().to_string(),"workflow_id":id,"created":now(),"status":"running","nodes":{}});
+        validate(&w)?;
+        let r = json!({"id":uuid::Uuid::new_v4().to_string(),"workflow_id":id,"created":now(),"status":"running","nodes":{},"workflow":w,"input":input,"approvals":[]});
         self.checkpoint(&r)?;
+        self.execute_run(w, input, r).await
+    }
+    pub async fn approve(&self, id: &str) -> Result<Value> {
+        let mut r = self.run_record(id)?;
+        if r["status"] != "waiting_approval" {
+            bail!("Only a waiting approval can be approved")
+        }
+        let w: Workflow = serde_json::from_value(r["workflow"].clone())
+            .context("This historical execution has no resumable workflow snapshot")?;
+        validate(&w)?;
+        let node = r["waitingNode"]
+            .as_str()
+            .context("Missing approval node")?
+            .to_owned();
+        r["approvals"]
+            .as_array_mut()
+            .context("Missing approval history")?
+            .push(json!({"node":node,"at":now()}));
+        r["status"] = json!("running");
+        r.as_object_mut().unwrap().remove("waitingNode");
+        r.as_object_mut().unwrap().remove("finished");
+        let changed = self.db.lock().unwrap().execute(
+            "UPDATE runs SET status='running',body=? WHERE id=? AND status='waiting_approval'",
+            params![r.to_string(), id],
+        )?;
+        if changed != 1 {
+            bail!("Execution was already claimed by another client")
+        }
+        self.execute_run(w, r["input"].clone(), r).await
+    }
+    async fn execute_run(&self, w: Workflow, input: Value, mut r: Value) -> Result<Value> {
+        let order = validate(&w)?;
         let seconds = w.settings["timeout"]
             .as_f64()
             .unwrap_or(3600.0)
             .clamp(0.01, 86400.0);
         let work = async {
             for nid in order {
+                if r["nodes"][&nid]["status"] == "succeeded"
+                    || r["nodes"][&nid]["status"] == "skipped"
+                {
+                    continue;
+                }
                 let n = w.nodes.iter().find(|n| n.id == nid).unwrap();
                 let incoming: Vec<_> = w.connections.iter().filter(|e| e.to == nid).collect();
                 let live: Vec<Value> = incoming
@@ -267,7 +319,13 @@ impl Engine {
                     self.checkpoint(&r)?;
                     continue;
                 }
-                if n.kind == "flow.approval" {
+                if n.kind == "flow.approval"
+                    && !r["approvals"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|a| a["node"] == nid)
+                {
                     r["status"] = json!("waiting_approval");
                     r["waitingNode"] = json!(nid);
                     return Ok::<(), anyhow::Error>(());
@@ -348,8 +406,36 @@ impl Engine {
         )?;
         Ok(json!({"id":id,"interval":interval}))
     }
+    pub fn unschedule(&self, id: &str) -> Result<Value> {
+        let removed = self
+            .db
+            .lock()
+            .unwrap()
+            .execute("DELETE FROM schedules WHERE id=?", [id])?;
+        Ok(json!({"id":id,"removed":removed>0}))
+    }
+    pub fn stop_service(&self) -> Result<Value> {
+        if self.lock_service().is_ok() {
+            return Ok(json!({"status":"not_running"}));
+        }
+        self.db
+            .lock()
+            .unwrap()
+            .execute("INSERT OR REPLACE INTO service_control VALUES(1,1)", [])?;
+        Ok(json!({"status":"stop_requested","mode":"after_current_execution"}))
+    }
+    fn stopping(&self) -> Result<bool> {
+        Ok(self.db.lock().unwrap().query_row(
+            "SELECT COUNT(*) FROM service_control WHERE id=1 AND stop=1",
+            [],
+            |r| r.get::<_, i64>(0),
+        )? > 0)
+    }
     pub fn plugins(&self) -> Result<Vec<Value>> {
-        Ok(vec![])
+        let db = self.db.lock().unwrap();
+        let mut query = db.prepare("SELECT body FROM plugins ORDER BY id")?;
+        let rows = query.query_map([], |row| row.get::<_, String>(0))?;
+        rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
     }
     pub fn lock_service(&self) -> Result<File> {
         let file = OpenOptions::new()
@@ -364,7 +450,14 @@ impl Engine {
     }
     pub async fn serve(&self) -> Result<()> {
         let _lock = self.lock_service()?;
+        self.db
+            .lock()
+            .unwrap()
+            .execute("DELETE FROM service_control", [])?;
         loop {
+            if self.stopping()? {
+                return Ok(());
+            }
             let due: Vec<String> = {
                 let mut db = self.db.lock().unwrap();
                 let tx = db.transaction()?;
@@ -383,6 +476,9 @@ impl Engine {
                 ids
             };
             for id in due {
+                if self.stopping()? {
+                    return Ok(());
+                }
                 if let Err(e) = self.run(&id, json!({"scheduled":true})).await {
                     eprintln!("Scheduled execution failed: {e}");
                 }
@@ -416,7 +512,7 @@ fn resolve(value: &Value, env: &Value) -> Value {
 async fn execute(n: &Node, data: &Value, env: &Value) -> Result<Value> {
     let p = resolve(&n.parameters, env);
     Ok(match n.kind.as_str() {
-        "trigger.manual" | "data.identity" => data.clone(),
+        "trigger.manual" | "data.identity" | "flow.approval" => data.clone(),
         "data.set" => p["value"].clone(),
         "logic.if" => json!({"condition":p["left"]==p["equals"],"value":data}),
         "data.map" => {

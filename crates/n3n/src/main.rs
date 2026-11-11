@@ -30,7 +30,14 @@ enum Action {
         #[command(subcommand)]
         command: WorkflowAction,
     },
-    Runs,
+    Runs {
+        #[command(subcommand)]
+        command: Option<RunAction>,
+    },
+    Engine {
+        #[command(subcommand)]
+        command: EngineAction,
+    },
     Integrations {
         #[command(subcommand)]
         command: ListAction,
@@ -39,6 +46,16 @@ enum Action {
         #[command(subcommand)]
         command: ListAction,
     },
+}
+#[derive(Subcommand)]
+enum RunAction {
+    List,
+    Get { id: String },
+    Approve { id: String },
+}
+#[derive(Subcommand)]
+enum EngineAction {
+    Stop,
 }
 #[derive(Subcommand)]
 enum ListAction {
@@ -60,6 +77,9 @@ enum WorkflowAction {
         id: String,
         #[arg(long, default_value = "null")]
         input: String,
+    },
+    Unschedule {
+        id: String,
     },
     Schedule {
         id: String,
@@ -107,8 +127,23 @@ async fn run() -> Result<()> {
                 return Ok(());
             }
             WorkflowAction::Schedule { id, every } => engine.schedule(&id, every)?,
+            WorkflowAction::Unschedule { id } => engine.unschedule(&id)?,
         },
-        Action::Runs => json!(engine.runs()?),
+        Action::Runs { command } => match command.unwrap_or(RunAction::List) {
+            RunAction::List => json!(engine.runs()?),
+            RunAction::Get { id } => engine.run_record(&id)?,
+            RunAction::Approve { id } => {
+                let result = engine.approve(&id).await?;
+                println!("{}", serde_json::to_string_pretty(&result)?);
+                if result["status"] != "succeeded" {
+                    std::process::exit(2)
+                }
+                return Ok(());
+            }
+        },
+        Action::Engine {
+            command: EngineAction::Stop,
+        } => engine.stop_service()?,
         Action::Integrations { .. } => json!(nodin_core::TYPES),
         Action::Plugins { .. } => json!(engine.plugins()?),
         Action::Serve => {
@@ -138,6 +173,7 @@ async fn run() -> Result<()> {
                 #[cfg(windows)]
                 {
                     use std::os::windows::process::CommandExt;
+                    detach_standard_handles()?;
                     command.creation_flags(0x08000000);
                 }
                 let mut child = command.spawn()?;
@@ -159,5 +195,31 @@ async fn run() -> Result<()> {
         }
     };
     println!("{}", serde_json::to_string_pretty(&value)?);
+    Ok(())
+}
+
+// A service must not inherit the launcher's capture pipes: their readers wait
+// for EOF until every inherited writer closes, even after the launcher exits.
+#[cfg(windows)]
+fn detach_standard_handles() -> Result<()> {
+    use std::ffi::c_void;
+    use std::os::windows::io::AsRawHandle;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetHandleInformation(handle: *mut c_void, mask: u32, flags: u32) -> i32;
+    }
+    for handle in [
+        std::io::stdin().as_raw_handle(),
+        std::io::stdout().as_raw_handle(),
+        std::io::stderr().as_raw_handle(),
+    ] {
+        if !handle.is_null() && handle as isize != -1 {
+            // SAFETY: these are live standard handles. Only HANDLE_FLAG_INHERIT
+            // is cleared; the handles are neither closed nor transferred.
+            if unsafe { SetHandleInformation(handle, 1, 0) } == 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+        }
+    }
     Ok(())
 }

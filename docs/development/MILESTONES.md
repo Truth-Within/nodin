@@ -22,3 +22,23 @@
 - Native Fedora Tauri window loaded a CLI-created graph, executed it through the UI and persisted a successful result visible to the CLI. Evidence: tauri-runtime.json.
 - Four-target GitHub Actions configuration added; remote runtime/build results pending.
 - This migration has fewer integrations than the archived prototype; the status matrix explicitly tracks that gap.
+
+## Native execution controls
+- Separate feature branch `feature/native-execution-controls`.
+- Explicit approval resumption from immutable workflow/input snapshot, durable approval trace, atomic multi-client claim.
+- Graceful detached service stop and schedule removal.
+- Workflow/node metadata and editor timeout/retry preservation.
+- Follow-up validation is recorded in rust-controls-tests.txt and tauri-controls-runtime.json, separately from the initial seven-test milestone.
+- Baseline native package smoke checks are in packaged-launch.json; they prove processes started, not full installer interaction.
+
+- Control follow-up evidence: 13 native tests pass; native desktop approval/metadata smoke passes. Baseline commit 3c695c8 passed all four hosted platforms; release-archive follow-up 37d7f4d is being checked separately.
+
+## User installation and Windows formatting repair — 2026-11-10
+
+PR #1 merged into main as f4c63791a23acc0f08063287223fb36bc2ec8600 after all four hosted checks passed. PR #2 carries execution controls at ef4e782; Ubuntu and both macOS targets passed, while Windows stopped at Prettier before native tests. All five frontend files were flagged only on Windows. Added explicit LF checkout attributes so formatting is consistent across platforms; hosted verification of the repair remains pending.
+
+Built DEB, RPM and AppImage for ef4e782 (controls-packages.txt). Added a non-overwriting Linux user installer, validated its desktop entry, verified repeat installation is refused, installed under ~/.local and ran rust-hello through the installed native CLI successfully. Installed desktop stayed alive for the bounded eight-second launch check with no error output. See user-install.json; this is not a new interactive GUI test. Updated installation/uninstallation instructions and dependency notices (533 entries; 124 uncached dependencies remain uninspected).
+
+### Windows detached-service investigation
+
+The formatting correction passed Windows. The subsequent detached CLI lifecycle test stalled until the hosted job's six-hour timeout; other CLI tests and all three Unix platform jobs passed. The likely cause is capture-pipe handle inheritance across the detached Windows service. The launcher now clears HANDLE_FLAG_INHERIT on its own standard handles before spawning the service with explicit log handles. This follows the Windows SetHandleInformation contract and addresses Rust's documented inherited-handle issue (https://github.com/rust-lang/rust/issues/161158; https://learn.microsoft.com/en-us/windows/win32/api/handleapi/nf-handleapi-sethandleinformation). Native Windows validation remains required before treating this diagnosis as confirmed. Added lifecycle stage diagnostics, a ten-minute test-step deadline and a 45-minute job deadline so future hangs are bounded.

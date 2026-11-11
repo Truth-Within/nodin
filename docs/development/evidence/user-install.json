@@ -1,0 +1,14 @@
+{
+  "date": "2026-11-10",
+  "platform": "Fedora Linux x86_64",
+  "binaryCommit": "ef4e782a0eec2a5737511a753a90beb528d754fa",
+  "prefix": "~/.local",
+  "checks": {
+    "temporaryPrefixInstall": "passed",
+    "desktopEntryValidation": "passed with multiple-main-category hint",
+    "existingInstallationRefused": "passed",
+    "installedCliWorkflow": "rust-hello succeeded using isolated temporary state",
+    "installedDesktopProcess": "alive until eight-second timeout, no error output"
+  },
+  "limits": "Process launch is not an interactive GUI test; the separate Tauri runtime reports cover UI interactions. No system-wide installation or automatic startup was configured."
+}

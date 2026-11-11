@@ -10,7 +10,7 @@ The Python/Electron results are historical. Do not combine their test count, int
 | Background interval scheduler | Implemented and tested | Single-instance lock and scheduler test |
 | React/TypeScript/React Flow editor | Implemented and tested | TypeScript/Vite build; desktop loads graph and executes via UI |
 | Tauri native desktop | Implemented but not fully tested | Fedora debug compile and native-window IPC/workflow execution test passed |
-| Approval | Partially implemented | Pauses only, resumption not yet ported |
+| Approval | Implemented and tested | Saved snapshot, atomic claim, completed-node preservation; CLI and desktop controls |
 | Plugins and language-neutral adapters | Not implemented | Empty registry; no untrusted host code enabled |
 | Credentials, filesystem/network/process integrations | Not implemented | Prototype capabilities not yet ported |
 | PostgreSQL/distributed workers | Not implemented | SQLite only |
@@ -19,7 +19,7 @@ The Python/Electron results are historical. Do not combine their test count, int
 | Linux/Windows/macOS CI and packages | Implemented but not fully tested | Native Linux DEB/RPM/AppImage built; macOS Intel/ARM jobs passed; corrected Windows/Linux CI pending |
 | Signing/notarization | Blocked by external dependency | No signing credentials supplied |
 
-Current known limits: no cancellation/resumption, no durable distributed job queue, no crash replay, no secret vault, no subworkflows, no direct filesystem integrations. Scheduled runs execute sequentially in the background service. Concurrent manual runs through different clients are not centrally rate-limited. Editor retry/conditional-port controls and advanced debugging are not yet exposed. Imported fields outside the supported Rust contract are not preserved. Do not import production workflows without reviewing the exported result.
+Current known limits: no cancellation or general failure resumption, no durable distributed job queue, no crash replay, no secret vault, no subworkflows, no direct filesystem integrations. Scheduled runs execute sequentially in the background service. Concurrent manual runs through different clients are not centrally rate-limited. Editor retry/conditional-port controls and advanced debugging are not yet exposed. Workflow/node extension metadata and editor settings/retry policies are preserved; unknown fields do not imply implemented behavior. Do not import production workflows without reviewing the exported result.
 
 Platform scope: Linux Fedora is the available local environment. Ubuntu, Windows and macOS require actual hosted build/test evidence before verified support claims. Installer generation is not equivalent to installation and launch testing.
 
@@ -30,3 +30,11 @@ Hosted evidence for cda5efa: [macOS Intel](https://github.com/Truth-Within/nodin
 The local release benchmark ran 100 persisted workflows mapping 1000 JSON items each: mean 3.82 ms, p95 5.16 ms. This includes SQLite checkpoints on this Fedora machine and is not a comparison with other engines or a capacity guarantee. Reproduce with `cargo run --release -p nodin-core --example benchmark`.
 
 Local package evidence: `tauri-packages.txt` records successful native DEB/RPM/AppImage production. `packaged-launch.json` separately records process-launch smoke checks; it does not establish package-manager installation or full packaged UI interaction. Dependency metadata covers 532 lockfile entries, with 124 not fully inspected locally; this is a declared inventory gap, not a completed license/security audit.
+
+## Execution-control follow-up
+
+Branch `feature/native-execution-controls` adds `n3n engine stop`, `workflow unschedule`, `runs get` and `runs approve`. Stop is graceful: it stops dispatching new scheduled work after the current execution finishes; it does not kill a running workflow. Approval always uses the saved execution snapshot and its original input, not a newly edited workflow. An atomic SQLite claim prevents duplicate concurrent approval. Completed nodes are retained. Historical runs without snapshots cannot resume.
+
+The desktop exposes an explicit Approve and resume button alongside the inspectable run history. This is not a grant of host permissions. General failure recovery, cancellation and OS permissions remain separate unfinished work.
+
+The control follow-up passes 13 native tests locally (10 engine and 3 native CLI tests), including an actual detached service lifecycle. The native Tauri window also passes the approval-button and timeout-preservation checks. These source changes are newer than the initial local release artifacts; use artifact PROVENANCE.json and the CI run commit to identify exactly what a package contains.

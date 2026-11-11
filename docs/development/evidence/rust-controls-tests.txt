@@ -1,0 +1,46 @@
+   Compiling nodin-core v0.2.0-dev.1 (/home/benji/Downloads/The_Look_Through_Studio_Claude_Project_Package_CORRECTED-1/nodin/crates/nodin-core)
+   Compiling n3n v0.2.0-dev.1 (/home/benji/Downloads/The_Look_Through_Studio_Claude_Project_Package_CORRECTED-1/nodin/crates/n3n)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.36s
+     Running unittests src/main.rs (target/debug/deps/n3n-478e8c9a859e4dd8)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cli.rs (target/debug/deps/cli-a74d3dc8f87d3597)
+
+running 3 tests
+test approval_cli_reports_execution_failure ... ok
+test native_cli_persists_and_runs ... ok
+test detached_native_service_schedules_and_stops ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.14s
+
+     Running unittests src/lib.rs (target/debug/deps/nodin_core-1f00a3aed1f0a6cf)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/engine.rs (target/debug/deps/engine-146c7e4b196a0490)
+
+running 10 tests
+test preserves_workflow_and_node_metadata ... ok
+test rejects_cycle_unknown_node_and_invalid_ports ... ok
+test branching_skips_failure ... ok
+test persisted_order_and_expressions ... ok
+test approval_uses_snapshot_and_does_not_repeat_completed_nodes ... ok
+test map_template_and_retry ... ok
+test timeout_and_approval ... ok
+test approval_claim_is_atomic_between_clients ... ok
+test stop_service_releases_lock_and_unschedule_removes_trigger ... ok
+test background_schedule_and_single_instance ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.26s
+
+   Doc-tests nodin_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
