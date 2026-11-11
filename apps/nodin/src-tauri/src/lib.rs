@@ -27,6 +27,16 @@ async fn engine_call(
             "runs" => json!(engine.runs()?),
             "cancel" => engine.cancel(payload["id"].as_str().unwrap_or_default())?,
             "file_grants" => json!(engine.file_grants()?),
+            "http_grants" => json!(engine.http_grants()?),
+            "grant_http" => {
+                let methods: Vec<String> = serde_json::from_value(payload["methods"].clone())?;
+                engine.grant_http(
+                    payload["id"].as_str().unwrap_or_default(),
+                    payload["origin"].as_str().unwrap_or_default(),
+                    &methods,
+                )?
+            }
+            "revoke_http" => engine.revoke_http(payload["id"].as_str().unwrap_or_default())?,
             "grant_files" => engine.grant_files(
                 payload["id"].as_str().unwrap_or_default(),
                 std::path::Path::new(payload["root"].as_str().unwrap_or_default()),

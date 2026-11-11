@@ -62,3 +62,11 @@ Branch feature/scoped-filesystem. Added file.read/create/list/mkdir using cap-st
 Validation: 25 native tests pass on Fedora, including real CLI file creation, revoked/stale/read-only grant enforcement, Unix symlink escape denial, traversal rejection, size bounds and listing. Frontend build and Clippy pass. Native Tauri test granted a temporary folder through the UI, created desktop-created.txt containing the expected text and revoked access; actual file contents were independently checked. Reports: rust-filesystem-tests.txt, tauri-filesystem-runtime.json, tauri-filesystem-build.txt. SDK/dependency notices and filesystem documentation updated. Windows/macOS checks for this new dependency remain pending. Blocking OS calls cannot be forcibly cancelled; partial writes and lack of rollback are documented. No deletion, overwrite, watcher or move support is claimed.
 
 Execution-control PR #2 passed all four hosted platforms at 37351af and was merged on 2026-11-11. This confirms the Windows detached-service fix on the hosted runner; Windows desktop interaction remains unverified.
+
+## Scoped native HTTP — 2026-11-11
+
+Branch feature/scoped-http. Added reqwest with Rustls and SQLite migration 5. The shared engine, CLI and Tauri expose definition-bound, revocable origin/method grants. Requests support JSON bodies and bounded UTF-8/JSON responses; redirect following, proxies and automatic transport retries are disabled. Credentials and custom headers are deliberately unsupported until secure credential storage exists.
+
+29 native Fedora tests pass, including three real local TCP integration tests for HTTP permission enforcement, POST delivery, redirect refusal and size bounds. TypeScript/Vite build and native Tauri compile check pass. See rust-http-tests.txt and docs/integrations/http.md. Interactive HTTP desktop verification and hosted platform validation remain pending; previous filesystem release artifacts do not contain this change.
+
+Filesystem PR #5 passed all four hosted checks at 6e6fa4c and was merged as 500c887f46aba34a1a76ab0caba346eb2c9f3e36. HTTP dependencies now have a refreshed inventory; uncached dependencies remain explicitly marked uninspected.

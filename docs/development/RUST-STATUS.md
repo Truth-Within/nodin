@@ -4,7 +4,7 @@ The Python/Electron results are historical. Do not combine their test count, int
 
 | Area | State | Evidence / limitation |
 |---|---|---|
-| Reusable Rust core, Clap CLI, Tokio | Implemented and tested | Native build and 25 tests pass |
+| Reusable Rust core, Clap CLI, Tokio | Implemented and tested | Native build and 29 tests pass |
 | SQLite workflows, versions and runs | Implemented and tested | Native persistence tests |
 | Graph ordering, branching, mapping, retry and deadline | Implemented and tested | Native regression tests |
 | Background interval scheduler | Implemented and tested | Single-instance lock and scheduler test |
@@ -15,7 +15,8 @@ The Python/Electron results are historical. Do not combine their test count, int
 | Declarative plugins | Implemented and tested | Install/update/remove, parameter defaults, immutable execution snapshots; native tests |
 | Executable language adapters | Not implemented | No untrusted host code enabled |
 | Scoped filesystem | Implemented and tested | Explicit definition-bound grants; real create/read/list/mkdir operations and boundary tests |
-| Credentials, network/process integrations | Not implemented | No Rust adapters yet |
+| Scoped HTTP requests | Partially implemented | Real local TCP tests pass; desktop builds, interactive HTTP UI verification pending; no authentication |
+| Credentials and process integrations | Not implemented | No Rust adapters yet |
 | PostgreSQL/distributed workers | Not implemented | SQLite only |
 | AI, browser, media, hardware integrations | Not implemented | No Rust adapters yet |
 | Native desktop OS automation | Not implemented | Platform APIs require separate authorized adapters |

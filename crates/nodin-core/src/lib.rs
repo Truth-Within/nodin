@@ -25,8 +25,10 @@ pub const TYPES: &[&str] = &[
     "file.create",
     "file.list",
     "file.mkdir",
+    "http.request",
 ];
 mod filesystem;
+mod http;
 mod plugins;
 pub use plugins::Plugin;
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -188,7 +190,9 @@ impl Engine {
           CREATE TABLE IF NOT EXISTS cancellations(id TEXT PRIMARY KEY,requested REAL NOT NULL);
           INSERT OR IGNORE INTO migrations VALUES(3);
           CREATE TABLE IF NOT EXISTS file_grants(id TEXT PRIMARY KEY,workflow TEXT NOT NULL,root TEXT NOT NULL,writable INTEGER NOT NULL);
-          INSERT OR IGNORE INTO migrations VALUES(4);")?;
+          INSERT OR IGNORE INTO migrations VALUES(4);
+          CREATE TABLE IF NOT EXISTS http_grants(id TEXT PRIMARY KEY,workflow TEXT NOT NULL,origin TEXT NOT NULL,methods TEXT NOT NULL);
+          INSERT OR IGNORE INTO migrations VALUES(5);")?;
         Ok(Self {
             db: Arc::new(Mutex::new(db)),
             root: root.as_ref().to_owned(),
@@ -426,6 +430,8 @@ impl Engine {
                     self.checkpoint(&r)?;
                     let result = if n.kind.starts_with("file.") {
                         self.execute_file(&w, n, &env).await
+                    } else if n.kind == "http.request" {
+                        self.execute_http(&w, n, &env).await
                     } else {
                         execute(n, &data, &env).await
                     };

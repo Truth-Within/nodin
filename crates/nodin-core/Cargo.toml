@@ -13,5 +13,6 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 uuid = { version = "1", features = ["v4"] }
 fs2 = "0.4"
 cap-std = "4.0.3"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json"] }
 [dev-dependencies]
 tempfile = "3"

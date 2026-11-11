@@ -209,3 +209,48 @@ fn native_cli_scoped_file_access() {
         .status
         .success());
 }
+
+#[test]
+fn http_permissions_are_available_across_cli_processes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("http.json");
+    std::fs::write(&path, r#"{"schemaVersion":1,"id":"http","name":"HTTP","nodes":[{"id":"a","type":"http.request","parameters":{"url":"http://127.0.0.1:1/"}}]}"#).unwrap();
+    let call = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_n3n"))
+            .arg("--home")
+            .arg(dir.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert!(call(&["workflow", "import", path.to_str().unwrap()])
+        .status
+        .success());
+    assert!(!call(&[
+        "permissions",
+        "grant-http",
+        "http",
+        "http://127.0.0.1:1/path"
+    ])
+    .status
+    .success());
+    assert!(call(&[
+        "permissions",
+        "grant-http",
+        "http",
+        "http://127.0.0.1:1",
+        "--methods",
+        "GET,HEAD"
+    ])
+    .status
+    .success());
+    let grants: serde_json::Value =
+        serde_json::from_slice(&call(&["permissions", "http-list"]).stdout).unwrap();
+    assert_eq!(grants[0]["methods"], serde_json::json!(["GET", "HEAD"]));
+    assert!(call(&["permissions", "revoke-http", "http"])
+        .status
+        .success());
+    let grants: serde_json::Value =
+        serde_json::from_slice(&call(&["permissions", "http-list"]).stdout).unwrap();
+    assert_eq!(grants, serde_json::json!([]));
+}

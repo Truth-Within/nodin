@@ -43,3 +43,5 @@ Declarative data plugins can be validated, installed, updated explicitly and rem
 `npm run desktop:build` builds Tauri native bundles. GitHub Actions defines Ubuntu x64, Windows x64, macOS Intel and Apple Silicon builds, engine tests and CLI runtime checks. A configured matrix is not evidence of passing builds. Linux RPM/DEB/AppImage, Windows EXE/MSI and macOS APP/DMG are target formats. Signing credentials have not been supplied; developer packages must not be called signed releases or notarized macOS distributions.
 
 The Python/Electron prototype is archived in `legacy/python-electron` and Git commit `57fb7c1`. Old installers in the local release directory are prototype artifacts, not Rust releases. No n8n source/assets are incorporated. No public package namespace or nodin.dev ownership is claimed.
+
+Scoped HTTP requests are available through the shared Rust engine with explicit origin/method grants. See [HTTP integration](docs/integrations/http.md) for usage and limitations. Authentication and secure credential storage remain unimplemented.

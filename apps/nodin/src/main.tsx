@@ -49,6 +49,11 @@ function App() {
   );
   const [library, setLibrary] = useState<string[]>([]);
   const [folderRoot, setFolderRoot] = useState("");
+  const [httpOrigin, setHttpOrigin] = useState("");
+  const [httpMethods, setHttpMethods] = useState("GET");
+  const [httpGrants, setHttpGrants] = useState<
+    { workflow: string; origin: string; methods: string[] }[]
+  >([]);
   const [allowWrite, setAllowWrite] = useState(false);
   const [fileGrants, setFileGrants] = useState<
     { workflow: string; root: string; writable: boolean }[]
@@ -72,6 +77,7 @@ function App() {
     setLibrary(await rpc("integrations"));
     setPlugins(await rpc("plugins"));
     setFileGrants(await rpc("file_grants"));
+    setHttpGrants(await rpc("http_grants"));
   };
   useEffect(() => {
     refresh().catch(report);
@@ -358,6 +364,66 @@ function App() {
             </p>
           )}
           <h2>Execution history</h2>
+          <details>
+            <summary>HTTP permissions</summary>
+            <p>
+              Allow this saved workflow to contact one origin with explicit
+              methods. POST, PUT, PATCH and DELETE may change remote data.
+              Redirects are refused.
+            </p>
+            <input
+              aria-label="Allowed HTTP origin"
+              placeholder="https://example.com"
+              value={httpOrigin}
+              onChange={(e) => setHttpOrigin(e.target.value)}
+            />
+            <input
+              aria-label="Allowed HTTP methods"
+              value={httpMethods}
+              onChange={(e) => setHttpMethods(e.target.value)}
+            />
+            <button
+              disabled={!id || !httpOrigin || busy}
+              onClick={async () => {
+                try {
+                  await save();
+                  await rpc("grant_http", {
+                    id,
+                    origin: httpOrigin,
+                    methods: httpMethods.split(",").map((m) => m.trim()),
+                  });
+                  await refresh();
+                  setMessage("HTTP access granted to this workflow definition");
+                } catch (e) {
+                  report(e);
+                }
+              }}
+            >
+              Save and grant HTTP access
+            </button>
+            {httpGrants
+              .filter((g) => g.workflow === id)
+              .map((g) => (
+                <div key={g.workflow}>
+                  <p>
+                    {g.origin} — {g.methods.join(", ")}
+                  </p>
+                  <button
+                    onClick={async () => {
+                      try {
+                        await rpc("revoke_http", { id });
+                        await refresh();
+                        setMessage("HTTP grant revoked");
+                      } catch (e) {
+                        report(e);
+                      }
+                    }}
+                  >
+                    Revoke HTTP access
+                  </button>
+                </div>
+              ))}
+          </details>
           <details>
             <summary>Folder permissions</summary>
             <p>

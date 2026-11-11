@@ -53,6 +53,16 @@ enum Action {
 }
 #[derive(Subcommand)]
 enum PermissionAction {
+    GrantHttp {
+        id: String,
+        origin: String,
+        #[arg(long, value_delimiter = ',', default_value = "GET")]
+        methods: Vec<String>,
+    },
+    RevokeHttp {
+        id: String,
+    },
+    HttpList,
     List,
     GrantFiles {
         id: String,
@@ -133,6 +143,13 @@ async fn run() -> Result<()> {
     let engine = Engine::open(&root)?;
     let value = match cli.command {
         Action::Permissions { command } => match command {
+            PermissionAction::GrantHttp {
+                id,
+                origin,
+                methods,
+            } => engine.grant_http(&id, &origin, &methods)?,
+            PermissionAction::RevokeHttp { id } => engine.revoke_http(&id)?,
+            PermissionAction::HttpList => json!(engine.http_grants()?),
             PermissionAction::List => json!(engine.file_grants()?),
             PermissionAction::GrantFiles { id, root, write } => {
                 engine.grant_files(&id, &root, write)?

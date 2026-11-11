@@ -1,0 +1,86 @@
+    Blocking waiting for file lock on build directory
+   Compiling n3n v0.2.0-dev.1 (/home/benji/Downloads/The_Look_Through_Studio_Claude_Project_Package_CORRECTED-1/nodin/crates/n3n)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 50.92s
+     Running unittests src/main.rs (target/debug/deps/n3n-795e0f538ee604b2)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cli.rs (target/debug/deps/cli-7822628e0e165891)
+
+running 7 tests
+test native_cli_persists_and_runs ... ok
+test approval_cli_reports_execution_failure ... ok
+test native_cli_cancels_waiting_execution ... ok
+test http_permissions_are_available_across_cli_processes ... ok
+test native_cli_scoped_file_access ... ok
+test native_plugin_cli_lifecycle ... ok
+test detached_native_service_schedules_and_stops ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.17s
+
+     Running unittests src/lib.rs (target/debug/deps/nodin_core-4a37e85570f47c0f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cancellation.rs (target/debug/deps/cancellation-4ef1c0b702804316)
+
+running 2 tests
+test cancelling_approval_prevents_resume ... ok
+test running_delay_can_be_cancelled_from_another_client ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/engine.rs (target/debug/deps/engine-8195dfd5aab5e987)
+
+running 10 tests
+test rejects_cycle_unknown_node_and_invalid_ports ... ok
+test preserves_workflow_and_node_metadata ... ok
+test branching_skips_failure ... ok
+test persisted_order_and_expressions ... ok
+test approval_uses_snapshot_and_does_not_repeat_completed_nodes ... ok
+test map_template_and_retry ... ok
+test timeout_and_approval ... ok
+test approval_claim_is_atomic_between_clients ... ok
+test stop_service_releases_lock_and_unschedule_removes_trigger ... ok
+test background_schedule_and_single_instance ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.26s
+
+     Running tests/filesystem.rs (target/debug/deps/filesystem-7418951abcd52fe2)
+
+running 4 tests
+test creates_directory_and_lists_entries ... ok
+test symlink_escape_is_denied_by_directory_capability ... ok
+test file_grants_are_explicit_bound_and_revocable ... ok
+test traversal_and_oversized_reads_fail ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/http.rs (target/debug/deps/http-f0ac0d4434d6a1d7)
+
+running 3 tests
+test stale_wrong_origin_and_credential_urls_are_denied ... ok
+test real_http_requires_explicit_matching_grant_and_is_revocable ... ok
+test redirects_and_large_responses_are_rejected ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/plugins.rs (target/debug/deps/plugins-88cfd4e4f3f4dc38)
+
+running 3 tests
+test rejects_privileged_recursive_and_malformed_plugins ... ok
+test parameters_override_defaults_and_catalog_persists ... ok
+test plugin_lifecycle_and_approval_snapshot ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests nodin_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
