@@ -229,6 +229,76 @@ export async function runSmoke() {
         document.querySelector('[role="status"]')?.textContent ===
         "Folder grant revoked",
     );
+    const httpGrants = await invoke<any[]>("engine_call", {
+      method: "http_grants",
+      payload: {},
+    });
+    const origin = httpGrants.find((g) => g.workflow === "rust-hello")?.origin;
+    if (!origin)
+      throw new Error("HTTP smoke requires a rust-hello origin grant");
+    await invoke("engine_call", {
+      method: "save",
+      payload: {
+        schemaVersion: 1,
+        id: "smoke-http",
+        name: "HTTP smoke",
+        nodes: [
+          {
+            id: "request",
+            type: "http.request",
+            parameters: { url: origin + "/", method: "GET" },
+          },
+        ],
+      },
+    });
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.textContent === "Refresh")!
+      .click();
+    await until(() =>
+      Array.from(select.options).some((o) => o.value === "smoke-http"),
+    );
+    setter.call(select, "smoke-http");
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await pause();
+    const httpOrigin = document.querySelector<HTMLInputElement>(
+      '[aria-label="Allowed HTTP origin"]',
+    )!;
+    (httpOrigin.closest("details") as HTMLDetailsElement).open = true;
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(httpOrigin, origin);
+    httpOrigin.dispatchEvent(new Event("input", { bubbles: true }));
+    await pause();
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.textContent === "Save and grant HTTP access")!
+      .click();
+    await until(
+      () =>
+        document.querySelector('[role="status"]')?.textContent ===
+        "HTTP access granted to this workflow definition",
+    );
+    run.click();
+    await until(
+      () =>
+        document.querySelector('[role="status"]')?.textContent ===
+        "Execution succeeded",
+    );
+    const httpHistory = await invoke<any[]>("engine_call", {
+      method: "runs",
+      payload: {},
+    });
+    const httpRun = httpHistory.find((r) => r.workflow_id === "smoke-http");
+    if (httpRun?.nodes?.request?.output?.json?.nodin !== "http-smoke")
+      throw new Error("Desktop HTTP response mismatch");
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.textContent === "Revoke HTTP access")!
+      .click();
+    await until(
+      () =>
+        document.querySelector('[role="status"]')?.textContent ===
+        "HTTP grant revoked",
+    );
     await invoke("smoke_finish", {
       report: {
         passed: true,
@@ -246,6 +316,7 @@ export async function runSmoke() {
           "desktop removes plugin and refreshes node library",
           "desktop cancels waiting execution and persists cancelled status",
           "desktop grants a folder, creates a file, and revokes access",
+          "desktop grants HTTP access, requests a real server, inspects JSON and revokes access",
         ],
       },
     });

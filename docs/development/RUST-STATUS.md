@@ -15,12 +15,12 @@ The Python/Electron results are historical. Do not combine their test count, int
 | Declarative plugins | Implemented and tested | Install/update/remove, parameter defaults, immutable execution snapshots; native tests |
 | Executable language adapters | Not implemented | No untrusted host code enabled |
 | Scoped filesystem | Implemented and tested | Explicit definition-bound grants; real create/read/list/mkdir operations and boundary tests |
-| Scoped HTTP requests | Partially implemented | Real local TCP tests pass; desktop builds, interactive HTTP UI verification pending; no authentication |
+| Scoped HTTP requests | Implemented and tested | Real TCP and native desktop grant/request/revoke tests; no authentication |
 | Credentials and process integrations | Not implemented | No Rust adapters yet |
 | PostgreSQL/distributed workers | Not implemented | SQLite only |
 | AI, browser, media, hardware integrations | Not implemented | No Rust adapters yet |
 | Native desktop OS automation | Not implemented | Platform APIs require separate authorized adapters |
-| Linux/Windows/macOS CI and packages | Implemented but not fully tested | Execution controls, plugins and cancellation passed all four hosted targets; filesystem-specific hosted checks pending |
+| Linux/Windows/macOS CI and packages | Implemented but not fully tested | Execution controls, plugins and cancellation passed all four hosted targets; filesystem and HTTP passed all four hosted targets |
 | Signing/notarization | Blocked by external dependency | No signing credentials supplied |
 
 Current known limits: no general failure resumption, no durable distributed job queue, no crash replay, no secret vault, no subworkflows. Scheduled runs execute sequentially in the background service. Concurrent manual runs through different clients are not centrally rate-limited. Editor retry/conditional-port controls and advanced debugging are not yet exposed. Workflow/node extension metadata and editor settings/retry policies are preserved; unknown fields do not imply implemented behavior. Do not import production workflows without reviewing the exported result.
@@ -29,11 +29,11 @@ Platform scope: Linux Fedora is the available local environment. Ubuntu, Windows
 
 Installer metadata uses 0.2.0 because the RPM packager rejects SemVer hyphens. The RPM release is 0.dev.1; all artifacts remain development previews corresponding to source version 0.2.0-dev.1. This does not establish a stable release.
 
-Hosted history: the initial installer-version failures were fixed. PR #2 at 37351af, PR #3 at d90cfb7 and PR #4 at 9a5c641 passed Ubuntu x64, Windows x64, macOS Intel and Apple Silicon native tests, CLI execution and package builds before merging. Windows detached-process capture handling was fixed after a genuine stalled lifecycle test. Desktop interaction and installer installation on Windows/macOS remain unverified. The newer scoped-filesystem dependency requires its own hosted checks.
+Hosted history: the initial installer-version failures were fixed. PR #2 at 37351af, PR #3 at d90cfb7 and PR #4 at 9a5c641 passed Ubuntu x64, Windows x64, macOS Intel and Apple Silicon native tests, CLI execution and package builds before merging. Windows detached-process capture handling was fixed after a genuine stalled lifecycle test. Desktop interaction and installer installation on Windows/macOS remain unverified. Filesystem 6e6fa4c and HTTP 9e6b4a6 also passed all four hosted targets.
 
 The local release benchmark ran 100 persisted workflows mapping 1000 JSON items each: mean 3.82 ms, p95 5.16 ms. This includes SQLite checkpoints on this Fedora machine and is not a comparison with other engines or a capacity guarantee. Reproduce with `cargo run --release -p nodin-core --example benchmark`.
 
-Local package evidence: `tauri-packages.txt` records successful native DEB/RPM/AppImage production. `packaged-launch.json` separately records process-launch smoke checks; it does not establish package-manager installation or full packaged UI interaction. Dependency metadata covers 563 lockfile entries, with 144 not fully inspected locally; this is a declared inventory gap, not a completed license/security audit.
+Local package evidence: `tauri-packages.txt` records successful native DEB/RPM/AppImage production. `packaged-launch.json` separately records process-launch smoke checks; it does not establish package-manager installation or full packaged UI interaction. Dependency metadata covers 601 lockfile entries, with 137 not fully inspected locally; this is a declared inventory gap, not a completed license/security audit.
 
 ## Execution-control follow-up
 

@@ -70,3 +70,5 @@ Branch feature/scoped-http. Added reqwest with Rustls and SQLite migration 5. Th
 29 native Fedora tests pass, including three real local TCP integration tests for HTTP permission enforcement, POST delivery, redirect refusal and size bounds. TypeScript/Vite build and native Tauri compile check pass. See rust-http-tests.txt and docs/integrations/http.md. Interactive HTTP desktop verification and hosted platform validation remain pending; previous filesystem release artifacts do not contain this change.
 
 Filesystem PR #5 passed all four hosted checks at 6e6fa4c and was merged as 500c887f46aba34a1a76ab0caba346eb2c9f3e36. HTTP dependencies now have a refreshed inventory; uncached dependencies remain explicitly marked uninspected.
+
+HTTP follow-up: commit 9e6b4a6 passed all four hosted native builds/tests/packages. Native Fedora desktop now passes 13 end-to-end checks, including real local HTTP response inspection and grant revocation (tauri-http-runtime.json). Added an isolated reproducible desktop fixture runner. This does not establish Windows/macOS GUI interaction or external authenticated API compatibility.
