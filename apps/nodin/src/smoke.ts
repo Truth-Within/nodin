@@ -8,6 +8,7 @@ async function until(test: () => boolean) {
   throw new Error("UI condition timed out");
 }
 export async function runSmoke() {
+  let pendingCredential: string | null = null;
   try {
     await until(() => document.querySelectorAll("select option").length > 1);
     const select = document.querySelector("select")!;
@@ -299,6 +300,55 @@ export async function runSmoke() {
         document.querySelector('[role="status"]')?.textContent ===
         "HTTP grant revoked",
     );
+    const credentialId = "smoke-" + crypto.randomUUID();
+    const credentialInput = document.querySelector<HTMLInputElement>(
+      '[aria-label="Credential identifier"]',
+    )!;
+    (credentialInput.closest("details") as HTMLDetailsElement).open = true;
+    const inputSetter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!;
+    inputSetter.call(credentialInput, credentialId);
+    credentialInput.dispatchEvent(new Event("input", { bubbles: true }));
+    const tokenInput = document.querySelector<HTMLInputElement>(
+      '[aria-label="Bearer token"]',
+    )!;
+    inputSetter.call(tokenInput, "disposable-" + crypto.randomUUID());
+    tokenInput.dispatchEvent(new Event("input", { bubbles: true }));
+    await pause();
+    pendingCredential = credentialId;
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.textContent === "Store credential")!
+      .click();
+    await until(
+      () =>
+        document.querySelector('[role="status"]')?.textContent ===
+        "Credential stored securely",
+    );
+    if (tokenInput.value !== "")
+      throw new Error("Credential field was not cleared");
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.textContent === `Grant ${credentialId} to workflow`)!
+      .click();
+    await until(
+      () =>
+        document.querySelector('[role="status"]')?.textContent ===
+        "Credential granted to this workflow definition",
+    );
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.textContent === `Revoke credential ${credentialId}`)!
+      .click();
+    await until(
+      () =>
+        document.querySelector('[role="status"]')?.textContent ===
+        "Credential access revoked",
+    );
+    await invoke("engine_call", {
+      method: "credential_delete",
+      payload: { id: credentialId },
+    });
+    pendingCredential = null;
     await invoke("smoke_finish", {
       report: {
         passed: true,
@@ -317,10 +367,21 @@ export async function runSmoke() {
           "desktop cancels waiting execution and persists cancelled status",
           "desktop grants a folder, creates a file, and revokes access",
           "desktop grants HTTP access, requests a real server, inspects JSON and revokes access",
+          "desktop stores disposable native credential, clears input, grants and revokes access; cleanup deletes entry",
         ],
       },
     });
   } catch (e) {
+    if (pendingCredential) {
+      try {
+        await invoke("engine_call", {
+          method: "credential_delete",
+          payload: { id: pendingCredential },
+        });
+      } catch {
+        /* report original failure */
+      }
+    }
     await invoke("smoke_finish", {
       report: { passed: false, error: String(e) },
     });

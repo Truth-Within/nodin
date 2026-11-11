@@ -8,6 +8,13 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "aes",
+    "version": "0.8.4",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "aho-corasick",
     "version": "1.1.5",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -80,6 +87,69 @@
     "ecosystem": "cargo",
     "name": "anyhow",
     "version": "1.0.104",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "async-broadcast",
+    "version": "0.7.2",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "async-channel",
+    "version": "2.5.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "async-io",
+    "version": "2.6.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "async-lock",
+    "version": "3.5.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "async-process",
+    "version": "2.5.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "async-recursion",
+    "version": "1.2.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "async-signal",
+    "version": "0.2.14",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "async-task",
+    "version": "4.7.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "async-trait",
+    "version": "0.1.92",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
   },
@@ -176,8 +246,22 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "block-padding",
+    "version": "0.3.3",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "block2",
     "version": "0.6.2",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "blocking",
+    "version": "1.7.0",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "NOT INSPECTED: source not cached"
   },
@@ -288,6 +372,13 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "cbc",
+    "version": "0.1.2",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "cc",
     "version": "1.11.1",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -344,6 +435,13 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "cipher",
+    "version": "0.4.4",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "clap",
     "version": "4.6.7",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -393,10 +491,24 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "concurrent-queue",
+    "version": "2.5.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "cookie",
     "version": "0.18.2",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "core-foundation",
+    "version": "0.9.4",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
   },
   {
     "ecosystem": "cargo",
@@ -516,6 +628,13 @@
     "version": "0.9.12",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "Apache-2.0/MIT"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "dbus-secret-service",
+    "version": "4.1.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
   },
   {
     "ecosystem": "cargo",
@@ -645,6 +764,27 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "endi",
+    "version": "1.1.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "enumflags2",
+    "version": "0.7.12",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "enumflags2_derive",
+    "version": "0.7.12",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "equivalent",
     "version": "1.0.3",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -663,6 +803,20 @@
     "version": "0.3.14",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "event-listener",
+    "version": "5.4.2",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "Apache-2.0 OR MIT"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "event-listener-strategy",
+    "version": "0.5.4",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "Apache-2.0 OR MIT"
   },
   {
     "ecosystem": "cargo",
@@ -737,6 +891,13 @@
   {
     "ecosystem": "cargo",
     "name": "foreign-types",
+    "version": "0.3.2",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT/Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "foreign-types",
     "version": "0.5.0",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "NOT INSPECTED: source not cached"
@@ -747,6 +908,13 @@
     "version": "0.2.4",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "foreign-types-shared",
+    "version": "0.1.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT/Apache-2.0"
   },
   {
     "ecosystem": "cargo",
@@ -810,6 +978,13 @@
     "version": "0.3.34",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "futures-lite",
+    "version": "2.6.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
   },
   {
     "ecosystem": "cargo",
@@ -1030,8 +1205,29 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "hermit-abi",
+    "version": "0.5.3",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "hex",
     "version": "0.4.3",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "hkdf",
+    "version": "0.12.4",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "hmac",
+    "version": "0.12.1",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
   },
@@ -1205,6 +1401,13 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "inout",
+    "version": "0.1.4",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "io-extras",
     "version": "0.19.0",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -1368,6 +1571,13 @@
     "ecosystem": "cargo",
     "name": "keyboard-types",
     "version": "0.8.3",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "keyring",
+    "version": "3.6.3",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
   },
@@ -1548,8 +1758,57 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "nix",
+    "version": "0.29.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "num",
+    "version": "0.4.3",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "num-bigint",
+    "version": "0.4.8",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "num-complex",
+    "version": "0.4.6",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "num-conv",
     "version": "0.2.2",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "num-integer",
+    "version": "0.1.47",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "num-iter",
+    "version": "0.1.46",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "num-rational",
+    "version": "0.4.2",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
   },
@@ -1709,6 +1968,20 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "openssl",
+    "version": "0.10.82",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "openssl-macros",
+    "version": "0.1.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT/Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "openssl-probe",
     "version": "0.2.2",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -1716,10 +1989,31 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "openssl-src",
+    "version": "300.6.1+3.6.3",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT/Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "openssl-sys",
+    "version": "0.9.118",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "option-ext",
     "version": "0.2.0",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MPL-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "ordered-stream",
+    "version": "0.2.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
   },
   {
     "ecosystem": "cargo",
@@ -1734,6 +2028,13 @@
     "version": "0.18.0",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "parking",
+    "version": "2.2.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "Apache-2.0 OR MIT"
   },
   {
     "ecosystem": "cargo",
@@ -1800,6 +2101,13 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "piper",
+    "version": "0.2.5",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "pkg-config",
     "version": "0.3.34",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -1818,6 +2126,13 @@
     "version": "0.18.1",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "polling",
+    "version": "3.11.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
   },
   {
     "ecosystem": "cargo",
@@ -1849,6 +2164,13 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "ppv-lite86",
+    "version": "0.2.21",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "precomputed-hash",
     "version": "0.1.1",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -1873,7 +2195,7 @@
     "name": "proc-macro-crate",
     "version": "3.5.0",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
-    "license": "NOT INSPECTED: source not cached"
+    "license": "MIT OR Apache-2.0"
   },
   {
     "ecosystem": "cargo",
@@ -1948,7 +2270,28 @@
   {
     "ecosystem": "cargo",
     "name": "rand",
+    "version": "0.8.8",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "rand",
     "version": "0.10.3",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "rand_chacha",
+    "version": "0.3.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "rand_core",
+    "version": "0.6.4",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
   },
@@ -2035,6 +2378,20 @@
     "version": "0.17.14",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "Apache-2.0 AND ISC"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "rpassword",
+    "version": "7.5.5",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "rtoolbox",
+    "version": "0.0.6",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "Apache-2.0"
   },
   {
     "ecosystem": "cargo",
@@ -2171,6 +2528,20 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "secret-service",
+    "version": "4.0.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "security-framework",
+    "version": "2.11.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "security-framework",
     "version": "3.7.0",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -2297,6 +2668,13 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "sha1",
+    "version": "0.10.7",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "sha2",
     "version": "0.10.9",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -2390,6 +2768,13 @@
     "ecosystem": "cargo",
     "name": "stable_deref_trait",
     "version": "1.2.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "static_assertions",
+    "version": "1.1.0",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
   },
@@ -2706,7 +3091,7 @@
     "name": "toml_edit",
     "version": "0.25.19+spec-1.1.0",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
-    "license": "NOT INSPECTED: source not cached"
+    "license": "MIT OR Apache-2.0"
   },
   {
     "ecosystem": "cargo",
@@ -2759,6 +3144,13 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "tracing-attributes",
+    "version": "0.1.31",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "tracing-core",
     "version": "0.1.36",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -2791,6 +3183,13 @@
     "version": "1.20.1",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "uds_windows",
+    "version": "1.2.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
   },
   {
     "ecosystem": "cargo",
@@ -3424,6 +3823,13 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "xdg-home",
+    "version": "1.3.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "yoke",
     "version": "0.8.4",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -3435,6 +3841,41 @@
     "version": "0.8.4",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "Unicode-3.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "zbus",
+    "version": "4.4.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "zbus_macros",
+    "version": "4.4.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "zbus_names",
+    "version": "3.0.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "zerocopy",
+    "version": "0.8.63",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "BSD-2-Clause OR Apache-2.0 OR MIT"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "zerocopy-derive",
+    "version": "0.8.63",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
   },
   {
     "ecosystem": "cargo",
@@ -3454,6 +3895,13 @@
     "ecosystem": "cargo",
     "name": "zeroize",
     "version": "1.9.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "Apache-2.0 OR MIT"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "zeroize_derive",
+    "version": "1.5.0",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "Apache-2.0 OR MIT"
   },
@@ -3489,6 +3937,27 @@
     "ecosystem": "cargo",
     "name": "zmij",
     "version": "1.0.23",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "zvariant",
+    "version": "4.2.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "zvariant_derive",
+    "version": "4.2.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "zvariant_utils",
+    "version": "2.1.0",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT"
   },

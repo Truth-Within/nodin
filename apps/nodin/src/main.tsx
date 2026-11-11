@@ -49,6 +49,13 @@ function App() {
   );
   const [library, setLibrary] = useState<string[]>([]);
   const [folderRoot, setFolderRoot] = useState("");
+  const [credentialId, setCredentialId] = useState("");
+  const [credentialSecret, setCredentialSecret] = useState("");
+  const [replaceCredential, setReplaceCredential] = useState(false);
+  const [credentials, setCredentials] = useState<{ id: string }[]>([]);
+  const [credentialGrants, setCredentialGrants] = useState<
+    { workflow: string; credential: string }[]
+  >([]);
   const [httpOrigin, setHttpOrigin] = useState("");
   const [httpMethods, setHttpMethods] = useState("GET");
   const [httpGrants, setHttpGrants] = useState<
@@ -78,6 +85,8 @@ function App() {
     setPlugins(await rpc("plugins"));
     setFileGrants(await rpc("file_grants"));
     setHttpGrants(await rpc("http_grants"));
+    setCredentials(await rpc("credentials"));
+    setCredentialGrants(await rpc("credential_grants"));
   };
   useEffect(() => {
     refresh().catch(report);
@@ -363,6 +372,124 @@ function App() {
               another node’s upper handle.
             </p>
           )}
+          <details>
+            <summary>Credentials</summary>
+            <p>
+              Bearer tokens are stored in your operating system’s secure store.
+              Each workflow needs separate credential and HTTP permissions.
+            </p>
+            <input
+              aria-label="Credential identifier"
+              placeholder="Credential identifier"
+              value={credentialId}
+              onChange={(e) => setCredentialId(e.target.value)}
+            />
+            <input
+              aria-label="Bearer token"
+              type="password"
+              autoComplete="off"
+              value={credentialSecret}
+              onChange={(e) => setCredentialSecret(e.target.value)}
+            />
+            <label>
+              <input
+                type="checkbox"
+                checked={replaceCredential}
+                onChange={(e) => setReplaceCredential(e.target.checked)}
+              />
+              Replace existing credential (revokes its grants)
+            </label>
+            <button
+              disabled={!credentialId || !credentialSecret || busy}
+              onClick={async () => {
+                const secret = credentialSecret;
+                setCredentialSecret("");
+                setBusy(true);
+                try {
+                  const stored = await rpc<{ oldEntryRemoved: boolean }>(
+                    "credential_set",
+                    {
+                      id: credentialId,
+                      secret,
+                      replace: replaceCredential,
+                    },
+                  );
+                  await refresh();
+                  setMessage(
+                    stored.oldEntryRemoved
+                      ? "Credential stored securely"
+                      : "Credential stored; remove the obsolete nodin entry using your OS credential manager",
+                  );
+                } catch (e) {
+                  report(e);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Store credential
+            </button>
+            {credentials.map((c) => (
+              <div key={c.id}>
+                <code>{c.id}</code>
+                <button
+                  disabled={!id || busy}
+                  onClick={async () => {
+                    try {
+                      await save();
+                      await rpc("credential_grant", {
+                        workflow: id,
+                        credential: c.id,
+                      });
+                      await refresh();
+                      setMessage(
+                        "Credential granted to this workflow definition",
+                      );
+                    } catch (e) {
+                      report(e);
+                    }
+                  }}
+                >
+                  Grant {c.id} to workflow
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={async () => {
+                    try {
+                      await rpc("credential_delete", { id: c.id });
+                      await refresh();
+                      setMessage("Credential deleted");
+                    } catch (e) {
+                      report(e);
+                    }
+                  }}
+                >
+                  Delete credential {c.id}
+                </button>
+              </div>
+            ))}
+            {credentialGrants
+              .filter((g) => g.workflow === id)
+              .map((g) => (
+                <button
+                  key={g.credential}
+                  onClick={async () => {
+                    try {
+                      await rpc("credential_revoke", {
+                        workflow: id,
+                        credential: g.credential,
+                      });
+                      await refresh();
+                      setMessage("Credential access revoked");
+                    } catch (e) {
+                      report(e);
+                    }
+                  }}
+                >
+                  Revoke credential {g.credential}
+                </button>
+              ))}
+          </details>
           <h2>Execution history</h2>
           <details>
             <summary>HTTP permissions</summary>

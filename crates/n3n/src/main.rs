@@ -18,6 +18,10 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Action {
+    Credentials {
+        #[command(subcommand)]
+        command: CredentialAction,
+    },
     Permissions {
         #[command(subcommand)]
         command: PermissionAction,
@@ -50,6 +54,29 @@ enum Action {
         #[command(subcommand)]
         command: PluginAction,
     },
+}
+#[derive(Subcommand)]
+enum CredentialAction {
+    List,
+    Set {
+        id: String,
+        #[arg(long)]
+        stdin: bool,
+        #[arg(long)]
+        replace: bool,
+    },
+    Delete {
+        id: String,
+    },
+    Grant {
+        workflow: String,
+        credential: String,
+    },
+    Revoke {
+        workflow: String,
+        credential: String,
+    },
+    Grants,
 }
 #[derive(Subcommand)]
 enum PermissionAction {
@@ -142,6 +169,39 @@ async fn run() -> Result<()> {
     let root = cli.home.unwrap_or_else(nodin_core::home);
     let engine = Engine::open(&root)?;
     let value = match cli.command {
+        Action::Credentials { command } => match command {
+            CredentialAction::List => json!(engine.credentials()?),
+            CredentialAction::Grants => json!(engine.credential_grants()?),
+            CredentialAction::Grant {
+                workflow,
+                credential,
+            } => engine.grant_credential(&workflow, &credential)?,
+            CredentialAction::Revoke {
+                workflow,
+                credential,
+            } => engine.revoke_credential(&workflow, &credential)?,
+            CredentialAction::Delete { id } => engine.delete_credential(&id).await?,
+            CredentialAction::Set { id, stdin, replace } => {
+                let secret = if stdin {
+                    use std::io::Read;
+                    let mut secret = zeroize::Zeroizing::new(String::new());
+                    std::io::stdin().take(4098).read_to_string(&mut secret)?;
+                    if secret.len() > 4097 {
+                        bail!("Credential input exceeds limit")
+                    }
+                    if secret.ends_with('\n') {
+                        secret.pop();
+                        if secret.ends_with('\r') {
+                            secret.pop();
+                        }
+                    }
+                    secret
+                } else {
+                    zeroize::Zeroizing::new(rpassword::prompt_password("Bearer token (hidden): ")?)
+                };
+                engine.set_credential(&id, secret, replace).await?
+            }
+        },
         Action::Permissions { command } => match command {
             PermissionAction::GrantHttp {
                 id,

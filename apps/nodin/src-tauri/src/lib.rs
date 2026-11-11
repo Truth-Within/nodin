@@ -8,6 +8,32 @@ async fn engine_call(
 ) -> Result<Value, String> {
     async {
         Ok::<Value, anyhow::Error>(match method.as_str() {
+            "credentials" => json!(engine.credentials()?),
+            "credential_grants" => json!(engine.credential_grants()?),
+            "credential_set" => {
+                engine
+                    .set_credential(
+                        payload["id"].as_str().unwrap_or_default(),
+                        nodin_core::SecretString::new(
+                            payload["secret"].as_str().unwrap_or_default().to_owned(),
+                        ),
+                        payload["replace"].as_bool().unwrap_or(false),
+                    )
+                    .await?
+            }
+            "credential_delete" => {
+                engine
+                    .delete_credential(payload["id"].as_str().unwrap_or_default())
+                    .await?
+            }
+            "credential_grant" => engine.grant_credential(
+                payload["workflow"].as_str().unwrap_or_default(),
+                payload["credential"].as_str().unwrap_or_default(),
+            )?,
+            "credential_revoke" => engine.revoke_credential(
+                payload["workflow"].as_str().unwrap_or_default(),
+                payload["credential"].as_str().unwrap_or_default(),
+            )?,
             "list" => json!(engine.list()?),
             "get" => {
                 serde_json::to_value(engine.workflow(payload["id"].as_str().unwrap_or_default())?)?

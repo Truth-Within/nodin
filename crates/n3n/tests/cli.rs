@@ -254,3 +254,48 @@ fn http_permissions_are_available_across_cli_processes() {
         serde_json::from_slice(&call(&["permissions", "http-list"]).stdout).unwrap();
     assert_eq!(grants, serde_json::json!([]));
 }
+
+#[test]
+#[ignore = "Requires an unlocked native OS credential store"]
+fn native_cli_secret_input_is_not_echoed() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let dir = tempfile::tempdir().unwrap();
+    let secret = format!(
+        "disposable-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_n3n"))
+        .arg("--home")
+        .arg(dir.path())
+        .args(["credentials", "set", "cli-test", "--stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(secret.as_bytes())
+        .unwrap();
+    let result = child.wait_with_output().unwrap();
+    let cleanup = Command::new(env!("CARGO_BIN_EXE_n3n"))
+        .arg("--home")
+        .arg(dir.path())
+        .args(["credentials", "delete", "cli-test"])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "Credential CLI storage failed");
+    assert!(cleanup.status.success(), "Credential CLI cleanup failed");
+    assert!(!String::from_utf8_lossy(&result.stdout).contains(&secret));
+    assert!(!String::from_utf8_lossy(&result.stderr).contains(&secret));
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&result.stdout).unwrap()["stored"],
+        true
+    );
+}

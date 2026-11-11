@@ -4,7 +4,7 @@ The Python/Electron results are historical. Do not combine their test count, int
 
 | Area | State | Evidence / limitation |
 |---|---|---|
-| Reusable Rust core, Clap CLI, Tokio | Implemented and tested | Native build and 29 tests pass |
+| Reusable Rust core, Clap CLI, Tokio | Implemented and tested | 30 standard native tests and 2 explicit native-store tests pass on Fedora |
 | SQLite workflows, versions and runs | Implemented and tested | Native persistence tests |
 | Graph ordering, branching, mapping, retry and deadline | Implemented and tested | Native regression tests |
 | Background interval scheduler | Implemented and tested | Single-instance lock and scheduler test |
@@ -15,15 +15,16 @@ The Python/Electron results are historical. Do not combine their test count, int
 | Declarative plugins | Implemented and tested | Install/update/remove, parameter defaults, immutable execution snapshots; native tests |
 | Executable language adapters | Not implemented | No untrusted host code enabled |
 | Scoped filesystem | Implemented and tested | Explicit definition-bound grants; real create/read/list/mkdir operations and boundary tests |
-| Scoped HTTP requests | Implemented and tested | Real TCP and native desktop grant/request/revoke tests; no authentication |
-| Credentials and process integrations | Not implemented | No Rust adapters yet |
+| Scoped HTTP requests | Implemented and tested | Real TCP and native desktop grant/request/revoke tests; bearer authentication with separate credential grants |
+| Native credentials | Implemented but not fully tested | Fedora real OS-store, authenticated HTTP/redaction, replacement failure and CLI tests; native desktop storage/grant/revoke passed. Windows/macOS store runtime not verified; no encrypted fallback |
+| Process integrations | Not implemented | No Rust adapter yet |
 | PostgreSQL/distributed workers | Not implemented | SQLite only |
 | AI, browser, media, hardware integrations | Not implemented | No Rust adapters yet |
 | Native desktop OS automation | Not implemented | Platform APIs require separate authorized adapters |
 | Linux/Windows/macOS CI and packages | Implemented but not fully tested | Execution controls, plugins and cancellation passed all four hosted targets; filesystem and HTTP passed all four hosted targets |
 | Signing/notarization | Blocked by external dependency | No signing credentials supplied |
 
-Current known limits: no general failure resumption, no durable distributed job queue, no crash replay, no secret vault, no subworkflows. Scheduled runs execute sequentially in the background service. Concurrent manual runs through different clients are not centrally rate-limited. Editor retry/conditional-port controls and advanced debugging are not yet exposed. Workflow/node extension metadata and editor settings/retry policies are preserved; unknown fields do not imply implemented behavior. Do not import production workflows without reviewing the exported result.
+Current known limits: no general failure resumption, no durable distributed job queue, no crash replay, no portable encrypted secret fallback, no subworkflows. Scheduled runs execute sequentially in the background service. Concurrent manual runs through different clients are not centrally rate-limited. Editor retry/conditional-port controls and advanced debugging are not yet exposed. Workflow/node extension metadata and editor settings/retry policies are preserved; unknown fields do not imply implemented behavior. Do not import production workflows without reviewing the exported result.
 
 Platform scope: Linux Fedora is the available local environment. Ubuntu, Windows and macOS require actual hosted build/test evidence before verified support claims. Installer generation is not equivalent to installation and launch testing.
 
@@ -33,7 +34,7 @@ Hosted history: the initial installer-version failures were fixed. PR #2 at 3735
 
 The local release benchmark ran 100 persisted workflows mapping 1000 JSON items each: mean 3.82 ms, p95 5.16 ms. This includes SQLite checkpoints on this Fedora machine and is not a comparison with other engines or a capacity guarantee. Reproduce with `cargo run --release -p nodin-core --example benchmark`.
 
-Local package evidence: `tauri-packages.txt` records successful native DEB/RPM/AppImage production. `packaged-launch.json` separately records process-launch smoke checks; it does not establish package-manager installation or full packaged UI interaction. Dependency metadata covers 601 lockfile entries, with 137 not fully inspected locally; this is a declared inventory gap, not a completed license/security audit.
+Local package evidence: `tauri-packages.txt` records successful native DEB/RPM/AppImage production. `packaged-launch.json` separately records process-launch smoke checks; it does not establish package-manager installation or full packaged UI interaction. Dependency metadata covers 668 lockfile entries, with 152 not fully inspected locally; this is a declared inventory gap, not a completed license/security audit.
 
 ## Execution-control follow-up
 

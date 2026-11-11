@@ -84,9 +84,9 @@ impl Engine {
         if p.as_object()
             .context("HTTP parameters must be an object")?
             .keys()
-            .any(|k| !["url", "method", "json", "timeout"].contains(&k.as_str()))
+            .any(|k| !["url", "method", "json", "timeout", "credential"].contains(&k.as_str()))
         {
-            bail!("Unsupported HTTP parameter; custom headers and credentials are not implemented")
+            bail!("Unsupported HTTP parameter; custom headers are not implemented")
         }
         let url = parsed_url(p["url"].as_str().context("HTTP request requires url")?)?;
         let method = p["method"].as_str().unwrap_or("GET");
@@ -108,7 +108,23 @@ impl Engine {
             .timeout(Duration::from_secs_f64(seconds))
             .connect_timeout(Duration::from_secs(10))
             .build()?;
+        let secret = if let Some(reference) = node.parameters.get("credential") {
+            let id = reference
+                .as_str()
+                .context("Credential reference must be a literal id")?;
+            if url.scheme() != "https"
+                && !matches!(url.host_str(), Some("127.0.0.1" | "[::1]" | "::1"))
+            {
+                bail!("Credentials require HTTPS (numeric loopback allowed for local services)")
+            }
+            Some(self.credential_for(workflow, id).await?)
+        } else {
+            None
+        };
         let mut request = client.request(Method::from_bytes(method.as_bytes())?, url);
+        if let Some(secret) = &secret {
+            request = request.bearer_auth(secret.as_str());
+        }
         if let Some(body) = p.get("json") {
             let body = serde_json::to_vec(body)?;
             if body.len() > LIMIT {
@@ -143,7 +159,14 @@ impl Engine {
             }
             bytes.extend_from_slice(&chunk);
         }
-        let text = String::from_utf8(bytes).context("HTTP response is not UTF-8")?;
+        let mut text = String::from_utf8(bytes).context("HTTP response is not UTF-8")?;
+        if let Some(secret) = &secret {
+            // Also redact JSON-escaped representations before the raw text is persisted.
+            let escaped = serde_json::to_string(secret.as_str())?;
+            text = text
+                .replace(&escaped[1..escaped.len() - 1], "[REDACTED]")
+                .replace(secret.as_str(), "[REDACTED]");
+        }
         let parsed = serde_json::from_str::<Value>(&text).ok();
         Ok(json!({"status":status.as_u16(),"text":text,"json":parsed}))
     }

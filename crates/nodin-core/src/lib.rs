@@ -27,10 +27,12 @@ pub const TYPES: &[&str] = &[
     "file.mkdir",
     "http.request",
 ];
+mod credentials;
 mod filesystem;
 mod http;
 mod plugins;
 pub use plugins::Plugin;
+pub type SecretString = zeroize::Zeroizing<String>;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Node {
     pub id: String,
@@ -192,7 +194,15 @@ impl Engine {
           CREATE TABLE IF NOT EXISTS file_grants(id TEXT PRIMARY KEY,workflow TEXT NOT NULL,root TEXT NOT NULL,writable INTEGER NOT NULL);
           INSERT OR IGNORE INTO migrations VALUES(4);
           CREATE TABLE IF NOT EXISTS http_grants(id TEXT PRIMARY KEY,workflow TEXT NOT NULL,origin TEXT NOT NULL,methods TEXT NOT NULL);
-          INSERT OR IGNORE INTO migrations VALUES(5);")?;
+          INSERT OR IGNORE INTO migrations VALUES(5);
+          CREATE TABLE IF NOT EXISTS local_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS credentials(id TEXT PRIMARY KEY,store_key TEXT NOT NULL UNIQUE);
+          CREATE TABLE IF NOT EXISTS credential_grants(workflow TEXT NOT NULL,credential TEXT NOT NULL,definition TEXT NOT NULL,PRIMARY KEY(workflow,credential));
+          INSERT OR IGNORE INTO migrations VALUES(6);")?;
+        db.execute(
+            "INSERT OR IGNORE INTO local_settings VALUES('credential_profile',?)",
+            [uuid::Uuid::new_v4().to_string()],
+        )?;
         Ok(Self {
             db: Arc::new(Mutex::new(db)),
             root: root.as_ref().to_owned(),
