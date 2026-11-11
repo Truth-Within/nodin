@@ -48,6 +48,11 @@ function App() {
     [],
   );
   const [library, setLibrary] = useState<string[]>([]);
+  const [plugins, setPlugins] = useState<
+    { id: string; name: string; version: string }[]
+  >([]);
+  const [manifest, setManifest] = useState("");
+  const [replacePlugin, setReplacePlugin] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [config, setConfig] = useState("{}");
   const [message, setMessage] = useState("Ready");
@@ -59,10 +64,11 @@ function App() {
   const refresh = async () => {
     setWorkflows(await rpc("list"));
     setRuns(await rpc("runs"));
+    setLibrary(await rpc("integrations"));
+    setPlugins(await rpc("plugins"));
   };
   useEffect(() => {
     refresh().catch(report);
-    rpc<string[]>("integrations").then(setLibrary).catch(report);
   }, []);
   const connect = useCallback(
     (c: Connection) => setEdges((e) => addEdge(c, e)),
@@ -223,6 +229,64 @@ function App() {
           <p className="muted">
             Rust migration preview. Only the nodes listed here are available.
           </p>
+          <details>
+            <summary>Manage integrations</summary>
+            <p>
+              Install a declarative JSON manifest. These integrations cannot
+              access files, commands or the network.
+            </p>
+            <textarea
+              aria-label="Plugin manifest JSON"
+              value={manifest}
+              onChange={(e) => setManifest(e.target.value)}
+            />
+            <label>
+              <input
+                type="checkbox"
+                checked={replacePlugin}
+                onChange={(e) => setReplacePlugin(e.target.checked)}
+              />
+              Replace existing version
+            </label>
+            <button
+              onClick={async () => {
+                try {
+                  await rpc("plugin_install", {
+                    manifest: JSON.parse(manifest),
+                    replace: replacePlugin,
+                  });
+                  await refresh();
+                  setMessage("Integration installed");
+                } catch (e) {
+                  report(e);
+                }
+              }}
+            >
+              Install integration
+            </button>
+            {plugins.map((p) => (
+              <div key={p.id}>
+                <p>
+                  {p.name} ({p.version})
+                </p>
+                <button
+                  onClick={async () => {
+                    try {
+                      await rpc("plugin_remove", { id: p.id });
+                      await refresh();
+                      setMessage(
+                        "Integration removed; dependent workflows cannot start until reinstalled",
+                      );
+                    } catch (e) {
+                      report(e);
+                    }
+                  }}
+                >
+                  Remove {p.id}
+                </button>
+              </div>
+            ))}
+          </details>
         </aside>
         <section
           className="canvas"

@@ -22,6 +22,8 @@ pub const TYPES: &[&str] = &[
     "flow.fail",
     "flow.approval",
 ];
+mod plugins;
+pub use plugins::Plugin;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Node {
     pub id: String,
@@ -184,7 +186,7 @@ impl Engine {
         })
     }
     pub fn save(&self, w: &Workflow) -> Result<Value> {
-        validate(w)?;
+        self.validate_workflow(w)?;
         let body = serde_json::to_string(w)?;
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
@@ -250,7 +252,7 @@ impl Engine {
         Ok(serde_json::from_str(&body)?)
     }
     pub async fn run(&self, id: &str, input: Value) -> Result<Value> {
-        let w = self.workflow(id)?;
+        let w = self.expand_plugins(&self.workflow(id)?)?;
         validate(&w)?;
         let r = json!({"id":uuid::Uuid::new_v4().to_string(),"workflow_id":id,"created":now(),"status":"running","nodes":{},"workflow":w,"input":input,"approvals":[]});
         self.checkpoint(&r)?;

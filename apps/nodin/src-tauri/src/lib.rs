@@ -30,7 +30,14 @@ async fn engine_call(
                     .approve(payload["id"].as_str().unwrap_or_default())
                     .await?
             }
-            "integrations" => json!(nodin_core::TYPES),
+            "integrations" => json!(engine.integrations()?),
+            "plugins" => json!(engine.plugins()?),
+            "plugin_install" => {
+                let plugin: nodin_core::Plugin =
+                    serde_json::from_value(payload["manifest"].clone())?;
+                engine.install_plugin(&plugin, payload["replace"].as_bool().unwrap_or(false))?
+            }
+            "plugin_remove" => engine.remove_plugin(payload["id"].as_str().unwrap_or_default())?,
             _ => return Err(anyhow::anyhow!("Unknown engine operation")),
         })
     }

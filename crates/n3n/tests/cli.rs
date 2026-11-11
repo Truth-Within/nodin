@@ -108,3 +108,41 @@ fn detached_native_service_schedules_and_stops() {
     assert!(stop.status.success());
     assert!(stopped, "Service did not release its lock after stop");
 }
+
+#[test]
+fn native_plugin_cli_lifecycle() {
+    let dir = tempfile::tempdir().unwrap();
+    let plugin = dir.path().join("plugin.json");
+    let workflow = dir.path().join("workflow.json");
+    std::fs::write(&plugin, r#"{"schemaVersion":1,"id":"sample","name":"Sample","version":"1.0.0","base":"data.set","parameters":{"value":42}}"#).unwrap();
+    std::fs::write(&workflow, r#"{"schemaVersion":1,"id":"sample","name":"Sample","nodes":[{"id":"n","type":"plugin.sample"}]}"#).unwrap();
+    let call = |args: Vec<&str>| {
+        Command::new(env!("CARGO_BIN_EXE_n3n"))
+            .arg("--home")
+            .arg(dir.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert!(call(vec!["plugins", "validate", plugin.to_str().unwrap()])
+        .status
+        .success());
+    assert!(call(vec!["plugins", "install", plugin.to_str().unwrap()])
+        .status
+        .success());
+    assert!(!call(vec!["plugins", "install", plugin.to_str().unwrap()])
+        .status
+        .success());
+    assert!(call(vec!["workflow", "import", workflow.to_str().unwrap()])
+        .status
+        .success());
+    assert!(call(vec!["workflow", "validate", "sample"])
+        .status
+        .success());
+    let result = call(vec!["workflow", "run", "sample"]);
+    assert!(result.status.success());
+    let run: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(run["nodes"]["n"]["output"], 42);
+    assert!(call(vec!["plugins", "remove", "sample"]).status.success());
+    assert!(!call(vec!["workflow", "run", "sample"]).status.success());
+}

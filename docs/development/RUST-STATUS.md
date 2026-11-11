@@ -4,14 +4,15 @@ The Python/Electron results are historical. Do not combine their test count, int
 
 | Area | State | Evidence / limitation |
 |---|---|---|
-| Reusable Rust core, Clap CLI, Tokio | Implemented and tested | Native build and seven tests pass |
+| Reusable Rust core, Clap CLI, Tokio | Implemented and tested | Native build and 17 tests pass |
 | SQLite workflows, versions and runs | Implemented and tested | Native persistence tests |
 | Graph ordering, branching, mapping, retry and deadline | Implemented and tested | Native regression tests |
 | Background interval scheduler | Implemented and tested | Single-instance lock and scheduler test |
 | React/TypeScript/React Flow editor | Implemented and tested | TypeScript/Vite build; desktop loads graph and executes via UI |
 | Tauri native desktop | Implemented but not fully tested | Fedora debug compile and native-window IPC/workflow execution test passed |
 | Approval | Implemented and tested | Saved snapshot, atomic claim, completed-node preservation; CLI and desktop controls |
-| Plugins and language-neutral adapters | Not implemented | Empty registry; no untrusted host code enabled |
+| Declarative plugins | Implemented and tested | Install/update/remove, parameter defaults, immutable execution snapshots; native tests |
+| Executable language adapters | Not implemented | No untrusted host code enabled |
 | Credentials, filesystem/network/process integrations | Not implemented | Prototype capabilities not yet ported |
 | PostgreSQL/distributed workers | Not implemented | SQLite only |
 | AI, browser, media, hardware integrations | Not implemented | No Rust adapters yet |

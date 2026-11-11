@@ -36,7 +36,7 @@ n3n integrations list
 n3n plugins list
 ```
 
-`plugins list` currently returns an empty installed registry; installation and executable adapters are not implemented. No host filesystem, network, command execution or credential access is exposed by the Rust node library yet.
+Declarative data plugins can be validated, installed, updated explicitly and removed through the native CLI or desktop. See [Plugin SDK](docs/plugin-sdk/README.md). Executable adapters are not implemented. No host filesystem, network, command execution or credential access is exposed by the Rust node library yet.
 
 ## Builds and compatibility
 `npm run desktop:build` builds Tauri native bundles. GitHub Actions defines Ubuntu x64, Windows x64, macOS Intel and Apple Silicon builds, engine tests and CLI runtime checks. A configured matrix is not evidence of passing builds. Linux RPM/DEB/AppImage, Windows EXE/MSI and macOS APP/DMG are target formats. Signing credentials have not been supplied; developer packages must not be called signed releases or notarized macOS distributions.
