@@ -1,0 +1,10 @@
+{
+  "passed": true,
+  "binaryCommit": "e4fe368",
+  "checks": [
+    "native release CLI imported workflow",
+    "explicit grant enabled file creation",
+    "read node returned exact written content",
+    "grant revoked"
+  ]
+}
