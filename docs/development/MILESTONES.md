@@ -72,3 +72,7 @@ Branch feature/scoped-http. Added reqwest with Rustls and SQLite migration 5. Th
 Filesystem PR #5 passed all four hosted checks at 6e6fa4c and was merged as 500c887f46aba34a1a76ab0caba346eb2c9f3e36. HTTP dependencies now have a refreshed inventory; uncached dependencies remain explicitly marked uninspected.
 
 HTTP follow-up: commit 9e6b4a6 passed all four hosted native builds/tests/packages. Native Fedora desktop now passes 13 end-to-end checks, including real local HTTP response inspection and grant revocation (tauri-http-runtime.json). Added an isolated reproducible desktop fixture runner. This does not establish Windows/macOS GUI interaction or external authenticated API compatibility.
+
+## Ubuntu package-download repair — 2026-11-12
+
+HTTP follow-up 7c6b74b passed Windows and both macOS targets but Ubuntu stalled in apt downloads from azure.archive.ubuntu.com, before compilation, until the 45-minute job deadline. The credential branch showed the same Ubuntu timeout. Linux CI now uses Ubuntu's canonical HTTPS archive for that mirror, retains existing signing configuration, bounds transport retries/timeouts and limits this prerequisite step to ten minutes. The helper refuses local/non-GitHub use; shell syntax validation passes. Hosted success remains required, and no application test failure is hidden or skipped.
