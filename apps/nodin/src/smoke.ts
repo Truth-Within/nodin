@@ -349,6 +349,61 @@ export async function runSmoke() {
       payload: { id: credentialId },
     });
     pendingCredential = null;
+    await invoke("engine_call", {
+      method: "save",
+      payload: {
+        schemaVersion: 1,
+        id: "smoke-recovery",
+        name: "Recovery smoke",
+        nodes: [
+          {
+            id: "read",
+            type: "file.read",
+            parameters: { path: "desktop-created.txt" },
+          },
+        ],
+      },
+    });
+    const failedRun = await invoke<any>("engine_call", {
+      method: "run",
+      payload: { id: "smoke-recovery", input: null },
+    });
+    if (failedRun.status !== "failed")
+      throw new Error("Recovery fixture should fail without a grant");
+    await invoke("engine_call", {
+      method: "grant_files",
+      payload: { id: "smoke-recovery", root, write: false },
+    });
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.textContent === "Refresh")!
+      .click();
+    await until(() =>
+      Array.from(document.querySelectorAll("button")).some((b) =>
+        b.textContent?.startsWith("Resume smoke-recovery"),
+      ),
+    );
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.textContent?.startsWith("Resume smoke-recovery"))!
+      .click();
+    await until(
+      () =>
+        !!document.querySelector('[aria-label="Review execution recovery"]'),
+    );
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.textContent === "Resume reviewed execution")!
+      .click();
+    await until(
+      () =>
+        document.querySelector('[role="status"]')?.textContent ===
+        "Resumed execution succeeded",
+    );
+    const recoveredHistory = await invoke<any[]>("engine_call", {
+      method: "runs",
+      payload: {},
+    });
+    const recovered = recoveredHistory.find((r) => r.id === failedRun.id);
+    if (recovered?.recoveries?.length !== 1 || recovered.status !== "succeeded")
+      throw new Error("Recovery history not persisted");
     await invoke("smoke_finish", {
       report: {
         passed: true,
@@ -368,6 +423,7 @@ export async function runSmoke() {
           "desktop grants a folder, creates a file, and revokes access",
           "desktop grants HTTP access, requests a real server, inspects JSON and revokes access",
           "desktop stores disposable native credential, clears input, grants and revokes access; cleanup deletes entry",
+          "desktop presents recovery review and resumes failed run with persisted recovery history",
         ],
       },
     });

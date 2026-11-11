@@ -1,0 +1,4 @@
+   Compiling nodin-core v0.2.0-dev.1 (/home/benji/Downloads/The_Look_Through_Studio_Claude_Project_Package_CORRECTED-1/nodin/crates/nodin-core)
+   Compiling nodin-desktop v0.2.0-dev.1 (/home/benji/Downloads/The_Look_Through_Studio_Claude_Project_Package_CORRECTED-1/nodin/apps/nodin/src-tauri)
+   Compiling n3n v0.2.0-dev.1 (/home/benji/Downloads/The_Look_Through_Studio_Claude_Project_Package_CORRECTED-1/nodin/crates/n3n)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 18.21s

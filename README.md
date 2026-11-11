@@ -45,3 +45,5 @@ Declarative data plugins can be validated, installed, updated explicitly and rem
 The Python/Electron prototype is archived in `legacy/python-electron` and Git commit `57fb7c1`. Old installers in the local release directory are prototype artifacts, not Rust releases. No n8n source/assets are incorporated. No public package namespace or nodin.dev ownership is claimed.
 
 Scoped HTTP requests are available through the shared Rust engine with explicit origin/method grants. See [HTTP integration](docs/integrations/http.md) for usage and limitations. Bearer authentication uses the [native credential store](docs/integrations/credentials.md); OAuth and an encrypted portable fallback remain unimplemented.
+
+Interrupted and failed runs support [reviewed recovery](docs/workflow-engine/recovery.md). Completed checkpoints are preserved; uncertain external effects require explicit acknowledgement before retrying.

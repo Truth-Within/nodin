@@ -299,3 +299,55 @@ fn native_cli_secret_input_is_not_echoed() {
         true
     );
 }
+
+#[test]
+fn killed_cli_recovers_from_saved_checkpoint_without_repeating_completed_file() {
+    use std::process::Stdio;
+    let state = tempfile::tempdir().unwrap();
+    let files = tempfile::tempdir().unwrap();
+    let engine = nodin_core::Engine::open(state.path()).unwrap();
+    let workflow: nodin_core::Workflow=serde_json::from_value(serde_json::json!({"schemaVersion":1,"id":"crash","name":"Crash recovery","nodes":[{"id":"create","type":"file.create","parameters":{"path":"once.txt","text":"completed before interruption"}},{"id":"delay","type":"flow.delay","parameters":{"seconds":0.8}},{"id":"end","type":"data.set","parameters":{"value":42}}],"connections":[{"from":"create","to":"delay"},{"from":"delay","to":"end"}]})).unwrap();
+    engine.save(&workflow).unwrap();
+    engine.grant_files("crash", files.path(), true).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_n3n"))
+        .arg("--home")
+        .arg(state.path())
+        .args(["workflow", "run", "crash"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut checkpoint = None;
+    for _ in 0..200 {
+        if let Some(run) = engine.runs().unwrap().first() {
+            if run["nodes"]["delay"]["status"] == "running" {
+                checkpoint = Some(run.clone());
+                break;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let _ = child.kill();
+    child.wait().unwrap();
+    let run = checkpoint.expect("Child must reach persisted delay checkpoint");
+    let id = run["id"].as_str().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_n3n"))
+        .arg("--home")
+        .arg(state.path())
+        .args(["runs", "resume", id, "--acknowledge-side-effects"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let resumed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(resumed["nodes"]["create"], run["nodes"]["create"]);
+    assert_eq!(resumed["nodes"]["end"]["output"], 42);
+    assert_eq!(resumed["recoveries"][0]["previousStatus"], "running");
+    assert_eq!(
+        std::fs::read_to_string(files.path().join("once.txt")).unwrap(),
+        "completed before interruption"
+    );
+}

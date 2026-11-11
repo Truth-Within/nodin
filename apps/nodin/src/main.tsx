@@ -74,6 +74,7 @@ function App() {
   const [config, setConfig] = useState("{}");
   const [message, setMessage] = useState("Ready");
   const [runs, setRuns] = useState<Run[]>([]);
+  const [pendingResume, setPendingResume] = useState<Run | null>(null);
   const [busy, setBusy] = useState(false);
   const [light, setLight] = useState(false);
   const [search, setSearch] = useState("");
@@ -615,7 +616,55 @@ function App() {
                 </div>
               ))}
           </details>
+          {pendingResume && (
+            <section role="dialog" aria-label="Review execution recovery">
+              <h3>Review before resuming</h3>
+              <p>
+                An interrupted operation may already have changed files or
+                remote data. Completed steps stay completed; unfinished steps
+                may repeat effects. Active executions cannot resume.
+              </p>
+              <pre>{JSON.stringify(pendingResume, null, 2)}</pre>
+              <button
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    const result = await rpc<{ status: string }>("resume", {
+                      id: pendingResume.id,
+                      acknowledgeSideEffects: true,
+                    });
+                    await refresh();
+                    setMessage("Resumed execution " + result.status);
+                    setPendingResume(null);
+                  } catch (e) {
+                    report(e);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Resume reviewed execution
+              </button>
+              <button disabled={busy} onClick={() => setPendingResume(null)}>
+                Keep execution stopped
+              </button>
+            </section>
+          )}
           <button onClick={() => refresh().catch(report)}>Refresh</button>
+          {runs
+            .filter((r) =>
+              ["running", "failed", "timed_out"].includes(r.status),
+            )
+            .map((r) => (
+              <button
+                key={"resume-" + r.id}
+                disabled={busy}
+                onClick={() => setPendingResume(r)}
+              >
+                Resume {r.workflow_id} ({r.id.slice(0, 8)})
+              </button>
+            ))}
           {runs
             .filter((r) => ["running", "waiting_approval"].includes(r.status))
             .map((r) => (

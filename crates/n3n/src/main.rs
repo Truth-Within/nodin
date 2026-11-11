@@ -103,10 +103,21 @@ enum PermissionAction {
 }
 #[derive(Subcommand)]
 enum RunAction {
+    Resume {
+        id: String,
+        #[arg(long)]
+        acknowledge_side_effects: bool,
+    },
     List,
-    Get { id: String },
-    Approve { id: String },
-    Cancel { id: String },
+    Get {
+        id: String,
+    },
+    Approve {
+        id: String,
+    },
+    Cancel {
+        id: String,
+    },
 }
 #[derive(Subcommand)]
 enum EngineAction {
@@ -247,6 +258,17 @@ async fn run() -> Result<()> {
             WorkflowAction::Unschedule { id } => engine.unschedule(&id)?,
         },
         Action::Runs { command } => match command.unwrap_or(RunAction::List) {
+            RunAction::Resume {
+                id,
+                acknowledge_side_effects,
+            } => {
+                let result = engine.resume(&id, acknowledge_side_effects).await?;
+                if result["status"] != "succeeded" {
+                    println!("{}", result);
+                    std::process::exit(2);
+                }
+                result
+            }
             RunAction::List => json!(engine.runs()?),
             RunAction::Get { id } => engine.run_record(&id)?,
             RunAction::Cancel { id } => engine.cancel(&id)?,

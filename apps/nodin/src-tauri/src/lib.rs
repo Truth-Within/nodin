@@ -69,6 +69,14 @@ async fn engine_call(
                 payload["write"].as_bool().unwrap_or(false),
             )?,
             "revoke_files" => engine.revoke_files(payload["id"].as_str().unwrap_or_default())?,
+            "resume" => {
+                engine
+                    .resume(
+                        payload["id"].as_str().unwrap_or_default(),
+                        payload["acknowledgeSideEffects"].as_bool().unwrap_or(false),
+                    )
+                    .await?
+            }
             "approve" => {
                 engine
                     .approve(payload["id"].as_str().unwrap_or_default())

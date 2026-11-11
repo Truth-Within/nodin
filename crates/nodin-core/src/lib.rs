@@ -31,6 +31,7 @@ mod credentials;
 mod filesystem;
 mod http;
 mod plugins;
+mod recovery;
 pub use plugins::Plugin;
 pub type SecretString = zeroize::Zeroizing<String>;
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -277,11 +278,14 @@ impl Engine {
     pub async fn run(&self, id: &str, input: Value) -> Result<Value> {
         let w = self.expand_plugins(&self.workflow(id)?)?;
         validate(&w)?;
-        let r = json!({"id":uuid::Uuid::new_v4().to_string(),"workflow_id":id,"created":now(),"status":"running","nodes":{},"workflow":w,"input":input,"approvals":[]});
+        let run_id = uuid::Uuid::new_v4().to_string();
+        let _lease = self.lock_run(&run_id)?;
+        let r = json!({"id":run_id,"workflow_id":id,"created":now(),"status":"running","nodes":{},"workflow":w,"input":input,"approvals":[]});
         self.checkpoint(&r)?;
         self.execute_run(w, input, r).await
     }
     pub async fn approve(&self, id: &str) -> Result<Value> {
+        let _lease = self.lock_run(id)?;
         let mut r = self.run_record(id)?;
         if r["status"] != "waiting_approval" {
             bail!("Only a waiting approval can be approved")

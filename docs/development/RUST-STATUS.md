@@ -4,13 +4,14 @@ The Python/Electron results are historical. Do not combine their test count, int
 
 | Area | State | Evidence / limitation |
 |---|---|---|
-| Reusable Rust core, Clap CLI, Tokio | Implemented and tested | 30 standard native tests and 2 explicit native-store tests pass on Fedora |
+| Reusable Rust core, Clap CLI, Tokio | Implemented and tested | 33 standard native tests and 2 explicit native-store tests pass on Fedora |
 | SQLite workflows, versions and runs | Implemented and tested | Native persistence tests |
 | Graph ordering, branching, mapping, retry and deadline | Implemented and tested | Native regression tests |
 | Background interval scheduler | Implemented and tested | Single-instance lock and scheduler test |
 | React/TypeScript/React Flow editor | Implemented and tested | TypeScript/Vite build; desktop loads graph and executes via UI |
 | Tauri native desktop | Implemented but not fully tested | Fedora debug compile and native-window IPC/workflow execution test passed |
 | Cancellation | Implemented and tested | Cross-client request interrupts async delay, atomic terminal state, CLI and desktop cancel waiting runs; cooperative, not rollback |
+| Reviewed failure/crash recovery | Implemented and tested | Real terminated CLI recovery, completed file preservation, active-client exclusion and native desktop review/confirmation |
 | Approval | Implemented and tested | Saved snapshot, atomic claim, completed-node preservation; CLI and desktop controls |
 | Declarative plugins | Implemented and tested | Install/update/remove, parameter defaults, immutable execution snapshots; native tests |
 | Executable language adapters | Not implemented | No untrusted host code enabled |
@@ -24,7 +25,7 @@ The Python/Electron results are historical. Do not combine their test count, int
 | Linux/Windows/macOS CI and packages | Implemented but not fully tested | Execution controls, plugins and cancellation passed all four hosted targets; filesystem and HTTP passed all four hosted targets |
 | Signing/notarization | Blocked by external dependency | No signing credentials supplied |
 
-Current known limits: no general failure resumption, no durable distributed job queue, no crash replay, no portable encrypted secret fallback, no subworkflows. Scheduled runs execute sequentially in the background service. Concurrent manual runs through different clients are not centrally rate-limited. Editor retry/conditional-port controls and advanced debugging are not yet exposed. Workflow/node extension metadata and editor settings/retry policies are preserved; unknown fields do not imply implemented behavior. Do not import production workflows without reviewing the exported result.
+Current known limits: no durable distributed job queue, no automatic crash replay, no portable encrypted secret fallback, no subworkflows. Scheduled runs execute sequentially in the background service. Concurrent manual runs through different clients are not centrally rate-limited. Editor retry/conditional-port controls and advanced debugging are not yet exposed. Workflow/node extension metadata and editor settings/retry policies are preserved; unknown fields do not imply implemented behavior. Do not import production workflows without reviewing the exported result.
 
 Platform scope: Linux Fedora is the available local environment. Ubuntu, Windows and macOS require actual hosted build/test evidence before verified support claims. Installer generation is not equivalent to installation and launch testing.
 
