@@ -29,6 +29,13 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "ambient-authority",
+    "version": "0.0.2",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "android_system_properties",
     "version": "0.1.6",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -229,6 +236,20 @@
     "version": "1.2.6",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "cap-primitives",
+    "version": "4.0.3",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "cap-std",
+    "version": "4.0.3",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
   },
   {
     "ecosystem": "cargo",
@@ -701,6 +722,13 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "fs-set-times",
+    "version": "0.20.3",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "fs2",
     "version": "0.4.3",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -1114,10 +1142,31 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "io-extras",
+    "version": "0.19.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "io-lifetimes",
+    "version": "2.0.4",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "io-lifetimes",
+    "version": "3.0.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "ipnet",
     "version": "2.12.2",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
-    "license": "NOT INSPECTED: source not cached"
+    "license": "MIT OR Apache-2.0"
   },
   {
     "ecosystem": "cargo",
@@ -1319,6 +1368,13 @@
     "ecosystem": "cargo",
     "name": "markup5ever",
     "version": "0.39.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "maybe-owned",
+    "version": "0.3.4",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
   },
@@ -1858,6 +1914,13 @@
     "ecosystem": "cargo",
     "name": "rustix",
     "version": "1.1.6",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "rustix-linux-procfs",
+    "version": "0.1.1",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
   },
@@ -2823,6 +2886,20 @@
   {
     "ecosystem": "cargo",
     "name": "windows-sys",
+    "version": "0.59.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "windows-sys",
+    "version": "0.60.2",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "windows-sys",
     "version": "0.61.2",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "NOT INSPECTED: source not cached"
@@ -2831,6 +2908,20 @@
     "ecosystem": "cargo",
     "name": "windows-targets",
     "version": "0.42.2",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "windows-targets",
+    "version": "0.52.6",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "windows-targets",
+    "version": "0.53.5",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "NOT INSPECTED: source not cached"
   },
@@ -2857,8 +2948,36 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "windows_aarch64_gnullvm",
+    "version": "0.52.6",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "windows_aarch64_gnullvm",
+    "version": "0.53.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "windows_aarch64_msvc",
     "version": "0.42.2",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "windows_aarch64_msvc",
+    "version": "0.52.6",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "windows_aarch64_msvc",
+    "version": "0.53.1",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "NOT INSPECTED: source not cached"
   },
@@ -2871,8 +2990,50 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "windows_i686_gnu",
+    "version": "0.52.6",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "windows_i686_gnu",
+    "version": "0.53.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "windows_i686_gnullvm",
+    "version": "0.52.6",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "windows_i686_gnullvm",
+    "version": "0.53.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "windows_i686_msvc",
     "version": "0.42.2",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "windows_i686_msvc",
+    "version": "0.52.6",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "windows_i686_msvc",
+    "version": "0.53.1",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "NOT INSPECTED: source not cached"
   },
@@ -2885,6 +3046,20 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "windows_x86_64_gnu",
+    "version": "0.52.6",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "windows_x86_64_gnu",
+    "version": "0.53.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "windows_x86_64_gnullvm",
     "version": "0.42.2",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -2892,8 +3067,36 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "windows_x86_64_gnullvm",
+    "version": "0.52.6",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "windows_x86_64_gnullvm",
+    "version": "0.53.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "windows_x86_64_msvc",
     "version": "0.42.2",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "windows_x86_64_msvc",
+    "version": "0.52.6",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "windows_x86_64_msvc",
+    "version": "0.53.1",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "NOT INSPECTED: source not cached"
   },
@@ -2915,6 +3118,13 @@
     "ecosystem": "cargo",
     "name": "winreg",
     "version": "0.56.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "NOT INSPECTED: source not cached"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "winx",
+    "version": "0.36.4",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "NOT INSPECTED: source not cached"
   },

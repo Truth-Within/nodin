@@ -26,6 +26,13 @@ async fn engine_call(
             }
             "runs" => json!(engine.runs()?),
             "cancel" => engine.cancel(payload["id"].as_str().unwrap_or_default())?,
+            "file_grants" => json!(engine.file_grants()?),
+            "grant_files" => engine.grant_files(
+                payload["id"].as_str().unwrap_or_default(),
+                std::path::Path::new(payload["root"].as_str().unwrap_or_default()),
+                payload["write"].as_bool().unwrap_or(false),
+            )?,
+            "revoke_files" => engine.revoke_files(payload["id"].as_str().unwrap_or_default())?,
             "approve" => {
                 engine
                     .approve(payload["id"].as_str().unwrap_or_default())

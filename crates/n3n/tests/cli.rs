@@ -172,3 +172,40 @@ fn native_cli_cancels_waiting_execution() {
     assert_eq!(record["status"], "cancelled");
     assert!(!call(vec!["runs", "approve", id]).status.success());
 }
+
+#[test]
+fn native_cli_scoped_file_access() {
+    let state = tempfile::tempdir().unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let file = state.path().join("files.json");
+    std::fs::write(&file,r#"{"schemaVersion":1,"id":"files","name":"Files","nodes":[{"id":"f","type":"file.create","parameters":{"path":"report.txt","text":"Created by n3n"}}]}"#).unwrap();
+    let call = |args: Vec<&str>| {
+        Command::new(env!("CARGO_BIN_EXE_n3n"))
+            .arg("--home")
+            .arg(state.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert!(call(vec!["workflow", "import", file.to_str().unwrap()])
+        .status
+        .success());
+    assert!(!call(vec!["workflow", "run", "files"]).status.success());
+    assert!(call(vec![
+        "permissions",
+        "grant-files",
+        "files",
+        folder.path().to_str().unwrap(),
+        "--write"
+    ])
+    .status
+    .success());
+    assert!(call(vec!["workflow", "run", "files"]).status.success());
+    assert_eq!(
+        std::fs::read_to_string(folder.path().join("report.txt")).unwrap(),
+        "Created by n3n"
+    );
+    assert!(call(vec!["permissions", "revoke-files", "files"])
+        .status
+        .success());
+}

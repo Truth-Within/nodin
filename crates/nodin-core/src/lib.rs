@@ -21,7 +21,12 @@ pub const TYPES: &[&str] = &[
     "flow.delay",
     "flow.fail",
     "flow.approval",
+    "file.read",
+    "file.create",
+    "file.list",
+    "file.mkdir",
 ];
+mod filesystem;
 mod plugins;
 pub use plugins::Plugin;
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -181,7 +186,9 @@ impl Engine {
           CREATE TABLE IF NOT EXISTS service_control(id INTEGER PRIMARY KEY,stop INTEGER NOT NULL);
           INSERT OR IGNORE INTO migrations VALUES(2);
           CREATE TABLE IF NOT EXISTS cancellations(id TEXT PRIMARY KEY,requested REAL NOT NULL);
-          INSERT OR IGNORE INTO migrations VALUES(3);")?;
+          INSERT OR IGNORE INTO migrations VALUES(3);
+          CREATE TABLE IF NOT EXISTS file_grants(id TEXT PRIMARY KEY,workflow TEXT NOT NULL,root TEXT NOT NULL,writable INTEGER NOT NULL);
+          INSERT OR IGNORE INTO migrations VALUES(4);")?;
         Ok(Self {
             db: Arc::new(Mutex::new(db)),
             root: root.as_ref().to_owned(),
@@ -417,7 +424,12 @@ impl Engine {
                 for attempt in 1..=n.retry.attempts {
                     r["nodes"][&nid] = json!({"status":"running","attempts":attempt});
                     self.checkpoint(&r)?;
-                    match execute(n, &data, &env).await {
+                    let result = if n.kind.starts_with("file.") {
+                        self.execute_file(&w, n, &env).await
+                    } else {
+                        execute(n, &data, &env).await
+                    };
+                    match result {
                         Ok(v) => {
                             if v.to_string().len() > 4 * 1024 * 1024 {
                                 bail!("Node output exceeds 4 MiB")

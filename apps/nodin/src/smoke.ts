@@ -155,6 +155,80 @@ export async function runSmoke() {
       cancelledHistory.find((r) => r.id === waiting.id)?.status !== "cancelled"
     )
       throw new Error("UI cancellation did not persist");
+    const grants = await invoke<any[]>("engine_call", {
+      method: "file_grants",
+      payload: {},
+    });
+    const root = grants.find((g) => g.workflow === "rust-hello")?.root;
+    if (!root)
+      throw new Error(
+        "Filesystem smoke fixture requires a rust-hello folder grant",
+      );
+    await invoke("engine_call", {
+      method: "save",
+      payload: {
+        schemaVersion: 1,
+        id: "smoke-files",
+        name: "Filesystem smoke",
+        nodes: [
+          {
+            id: "create",
+            type: "file.create",
+            parameters: {
+              path: "desktop-created.txt",
+              text: "Created through nodin desktop",
+            },
+          },
+        ],
+      },
+    });
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.textContent === "Refresh")!
+      .click();
+    await until(() =>
+      Array.from(select.options).some((o) => o.value === "smoke-files"),
+    );
+    setter.call(select, "smoke-files");
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await until(
+      () => document.querySelectorAll(".react-flow__node").length === 1,
+    );
+    const folder = document.querySelector<HTMLInputElement>(
+      '[aria-label="Granted folder path"]',
+    )!;
+    (folder.closest("details") as HTMLDetailsElement).open = true;
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(folder, root);
+    folder.dispatchEvent(new Event("input", { bubbles: true }));
+    folder
+      .closest("details")!
+      .querySelector<HTMLInputElement>('input[type="checkbox"]')!
+      .click();
+    await pause();
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.textContent === "Save and grant folder access")!
+      .click();
+    await until(
+      () =>
+        document.querySelector('[role="status"]')?.textContent ===
+        "Folder access granted to this workflow definition",
+    );
+    run.click();
+    await until(
+      () =>
+        document.querySelector('[role="status"]')?.textContent ===
+        "Execution succeeded",
+    );
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.textContent === "Revoke folder access")!
+      .click();
+    await until(
+      () =>
+        document.querySelector('[role="status"]')?.textContent ===
+        "Folder grant revoked",
+    );
     await invoke("smoke_finish", {
       report: {
         passed: true,
@@ -171,6 +245,7 @@ export async function runSmoke() {
           "installed plugin executes through shared Rust engine",
           "desktop removes plugin and refreshes node library",
           "desktop cancels waiting execution and persists cancelled status",
+          "desktop grants a folder, creates a file, and revokes access",
         ],
       },
     });
