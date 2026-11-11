@@ -52,6 +52,7 @@ enum RunAction {
     List,
     Get { id: String },
     Approve { id: String },
+    Cancel { id: String },
 }
 #[derive(Subcommand)]
 enum EngineAction {
@@ -147,6 +148,7 @@ async fn run() -> Result<()> {
         Action::Runs { command } => match command.unwrap_or(RunAction::List) {
             RunAction::List => json!(engine.runs()?),
             RunAction::Get { id } => engine.run_record(&id)?,
+            RunAction::Cancel { id } => engine.cancel(&id)?,
             RunAction::Approve { id } => {
                 let result = engine.approve(&id).await?;
                 println!("{}", serde_json::to_string_pretty(&result)?);

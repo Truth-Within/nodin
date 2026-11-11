@@ -25,6 +25,7 @@ async fn engine_call(
                     .await?
             }
             "runs" => json!(engine.runs()?),
+            "cancel" => engine.cancel(payload["id"].as_str().unwrap_or_default())?,
             "approve" => {
                 engine
                     .approve(payload["id"].as_str().unwrap_or_default())
