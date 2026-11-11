@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "rust-files",
+  "name": "Create and read a local report",
+  "nodes": [
+    {"id":"write","type":"file.create","parameters":{"path":"nodin-report.txt","text":"The Knot Tied Inside."}},
+    {"id":"read","type":"file.read","parameters":{"path":"{{input.path}}"}}
+  ],
+  "connections":[{"from":"write","to":"read"}],
+  "settings":{"timeout":30}
+}

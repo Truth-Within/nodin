@@ -48,6 +48,11 @@ function App() {
     [],
   );
   const [library, setLibrary] = useState<string[]>([]);
+  const [folderRoot, setFolderRoot] = useState("");
+  const [allowWrite, setAllowWrite] = useState(false);
+  const [fileGrants, setFileGrants] = useState<
+    { workflow: string; root: string; writable: boolean }[]
+  >([]);
   const [plugins, setPlugins] = useState<
     { id: string; name: string; version: string }[]
   >([]);
@@ -66,6 +71,7 @@ function App() {
     setRuns(await rpc("runs"));
     setLibrary(await rpc("integrations"));
     setPlugins(await rpc("plugins"));
+    setFileGrants(await rpc("file_grants"));
   };
   useEffect(() => {
     refresh().catch(report);
@@ -352,6 +358,70 @@ function App() {
             </p>
           )}
           <h2>Execution history</h2>
+          <details>
+            <summary>Folder permissions</summary>
+            <p>
+              Grant this saved workflow access to one folder. Changes require a
+              new grant. Imported workflows receive no access automatically.
+            </p>
+            <input
+              aria-label="Granted folder path"
+              placeholder="Absolute folder path"
+              value={folderRoot}
+              onChange={(e) => setFolderRoot(e.target.value)}
+            />
+            <label>
+              <input
+                type="checkbox"
+                checked={allowWrite}
+                onChange={(e) => setAllowWrite(e.target.checked)}
+              />
+              Allow creating files and directories
+            </label>
+            <button
+              disabled={!id || !folderRoot || busy}
+              onClick={async () => {
+                try {
+                  await save();
+                  await rpc("grant_files", {
+                    id,
+                    root: folderRoot,
+                    write: allowWrite,
+                  });
+                  await refresh();
+                  setMessage(
+                    "Folder access granted to this workflow definition",
+                  );
+                } catch (e) {
+                  report(e);
+                }
+              }}
+            >
+              Save and grant folder access
+            </button>
+            {fileGrants
+              .filter((g) => g.workflow === id)
+              .map((g) => (
+                <div key={g.workflow}>
+                  <p>
+                    {g.root} — {g.writable ? "Read and create" : "Read only"}
+                  </p>
+                  <button
+                    onClick={async () => {
+                      try {
+                        await rpc("revoke_files", { id });
+                        await refresh();
+                        setMessage("Folder grant revoked");
+                      } catch (e) {
+                        report(e);
+                      }
+                    }}
+                  >
+                    Revoke folder access
+                  </button>
+                </div>
+              ))}
+          </details>
           <button onClick={() => refresh().catch(report)}>Refresh</button>
           {runs
             .filter((r) => ["running", "waiting_approval"].includes(r.status))

@@ -18,6 +18,10 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Action {
+    Permissions {
+        #[command(subcommand)]
+        command: PermissionAction,
+    },
     Doctor,
     Up {
         #[arg(long)]
@@ -45,6 +49,19 @@ enum Action {
     Plugins {
         #[command(subcommand)]
         command: PluginAction,
+    },
+}
+#[derive(Subcommand)]
+enum PermissionAction {
+    List,
+    GrantFiles {
+        id: String,
+        root: PathBuf,
+        #[arg(long)]
+        write: bool,
+    },
+    RevokeFiles {
+        id: String,
     },
 }
 #[derive(Subcommand)]
@@ -115,6 +132,13 @@ async fn run() -> Result<()> {
     let root = cli.home.unwrap_or_else(nodin_core::home);
     let engine = Engine::open(&root)?;
     let value = match cli.command {
+        Action::Permissions { command } => match command {
+            PermissionAction::List => json!(engine.file_grants()?),
+            PermissionAction::GrantFiles { id, root, write } => {
+                engine.grant_files(&id, &root, write)?
+            }
+            PermissionAction::RevokeFiles { id } => engine.revoke_files(&id)?,
+        },
         Action::Doctor => {
             json!({"product":"nodin","architecture":"NodusWithin","version":env!("CARGO_PKG_VERSION"),"engine":"Rust/Tokio","database":root.join("nodin-rust.sqlite"),"platform":std::env::consts::OS,"cpu":std::env::consts::ARCH,"nodeRequired":false})
         }
