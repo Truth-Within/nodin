@@ -499,7 +499,7 @@
   {
     "ecosystem": "cargo",
     "name": "cookie",
-    "version": "0.18.2",
+    "version": "0.18.4",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
   },
@@ -877,13 +877,6 @@
   {
     "ecosystem": "cargo",
     "name": "foldhash",
-    "version": "0.1.5",
-    "source": "registry+https://github.com/rust-lang/crates.io-index",
-    "license": "Zlib"
-  },
-  {
-    "ecosystem": "cargo",
-    "name": "foldhash",
     "version": "0.2.0",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "Zlib"
@@ -926,7 +919,7 @@
   {
     "ecosystem": "cargo",
     "name": "form_urlencoded",
-    "version": "1.2.2",
+    "version": "1.2.3",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
   },
@@ -1171,13 +1164,6 @@
   {
     "ecosystem": "cargo",
     "name": "hashbrown",
-    "version": "0.15.5",
-    "source": "registry+https://github.com/rust-lang/crates.io-index",
-    "license": "MIT OR Apache-2.0"
-  },
-  {
-    "ecosystem": "cargo",
-    "name": "hashbrown",
     "version": "0.17.1",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
@@ -1185,7 +1171,7 @@
   {
     "ecosystem": "cargo",
     "name": "hashlink",
-    "version": "0.10.0",
+    "version": "0.12.3",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
   },
@@ -1626,7 +1612,7 @@
   {
     "ecosystem": "cargo",
     "name": "libsqlite3-sys",
-    "version": "0.35.0",
+    "version": "0.39.1",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT"
   },
@@ -2095,7 +2081,7 @@
   {
     "ecosystem": "cargo",
     "name": "pin-project-lite",
-    "version": "0.2.17",
+    "version": "0.2.19",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "Apache-2.0 OR MIT"
   },
@@ -2388,6 +2374,13 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "rsqlite-vfs",
+    "version": "0.2.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "rtoolbox",
     "version": "0.0.6",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -2396,7 +2389,7 @@
   {
     "ecosystem": "cargo",
     "name": "rusqlite",
-    "version": "0.37.0",
+    "version": "0.41.1",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT"
   },
@@ -2571,7 +2564,7 @@
   {
     "ecosystem": "cargo",
     "name": "serde",
-    "version": "1.0.229",
+    "version": "1.0.230",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
   },
@@ -2585,14 +2578,14 @@
   {
     "ecosystem": "cargo",
     "name": "serde_core",
-    "version": "1.0.229",
+    "version": "1.0.230",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
   },
   {
     "ecosystem": "cargo",
     "name": "serde_derive",
-    "version": "1.0.229",
+    "version": "1.0.230",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
   },
@@ -2606,7 +2599,7 @@
   {
     "ecosystem": "cargo",
     "name": "serde_json",
-    "version": "1.0.154",
+    "version": "1.0.157",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
   },
@@ -2761,6 +2754,13 @@
     "ecosystem": "cargo",
     "name": "soup3-sys",
     "version": "0.5.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "sqlite-wasm-rs",
+    "version": "0.6.3",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT"
   },
@@ -3215,7 +3215,7 @@
   {
     "ecosystem": "cargo",
     "name": "url",
-    "version": "2.5.8",
+    "version": "2.5.9",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
   },
@@ -4047,7 +4047,7 @@
   },
   {
     "ecosystem": "npm",
-    "name": "node_modules/@rolldown/binding-linux-x64-musl",
+    "name": "@rolldown/binding-linux-x64-musl",
     "version": "1.5.1",
     "license": "MIT",
     "buildOnly": true
@@ -4152,7 +4152,7 @@
   },
   {
     "ecosystem": "npm",
-    "name": "node_modules/@tauri-apps/cli-linux-x64-musl",
+    "name": "@tauri-apps/cli-linux-x64-musl",
     "version": "2.12.4",
     "license": "Apache-2.0 OR MIT",
     "buildOnly": true
@@ -4558,7 +4558,7 @@
   },
   {
     "ecosystem": "npm",
-    "name": "node_modules/lightningcss-linux-x64-musl",
+    "name": "lightningcss-linux-x64-musl",
     "version": "1.33.0",
     "license": "MPL-2.0",
     "buildOnly": true
