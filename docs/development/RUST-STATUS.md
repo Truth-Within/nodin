@@ -35,7 +35,7 @@ Hosted history: the initial installer-version failures were fixed. PR #2 at 3735
 
 The local release benchmark ran 100 persisted workflows mapping 1000 JSON items each: mean 3.82 ms, p95 5.16 ms. This includes SQLite checkpoints on this Fedora machine and is not a comparison with other engines or a capacity guarantee. Reproduce with `cargo run --release -p nodin-core --example benchmark`.
 
-Local package evidence: `tauri-packages.txt` records successful native DEB/RPM/AppImage production. `packaged-launch.json` separately records process-launch smoke checks; it does not establish package-manager installation or full packaged UI interaction. Dependency metadata covers 668 lockfile entries, with 152 not fully inspected locally; this is a declared inventory gap, not a completed license/security audit.
+Local package evidence: `tauri-packages.txt` records successful native DEB/RPM/AppImage production. `packaged-launch.json` separately records process-launch smoke checks; it does not establish package-manager installation or full packaged UI interaction. Dependency metadata covers 670 lockfile entries; after `cargo fetch --locked` all license metadata was read from locally cached sources (2026-12-18). This is an inventory, not a completed legal or security audit.
 
 ## Execution-control follow-up
 
