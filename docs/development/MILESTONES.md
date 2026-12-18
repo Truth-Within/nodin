@@ -90,3 +90,13 @@ HTTP follow-up 7c6b74b passed Windows and both macOS builds; its Ubuntu job hit 
 ## Ubuntu package-download repair — 2026-11-12
 
 HTTP follow-up 7c6b74b passed Windows and both macOS targets but Ubuntu stalled in apt downloads from azure.archive.ubuntu.com, before compilation, until the 45-minute job deadline. The credential branch showed the same Ubuntu timeout. Linux CI now uses Ubuntu's canonical HTTPS archive for that mirror, retains existing signing configuration, bounds transport retries/timeouts and limits this prerequisite step to ten minutes. The helper refuses local/non-GitHub use; shell syntax validation passes. Hosted success remains required, and no application test failure is hidden or skipped.
+
+## Milestone A: unblock and land — 2026-12-18 (Claude Code)
+
+Continues feature/execution-recovery after the Codex handover (docs/development/CLAUDE_HANDOVER.md). Security: Vite 8.4.4 resolves the critical dev-server advisory GHSA-p4f5-76q4-ffq7. Rust advisories published after the last Codex validation were patched (serde_json, url, cookie, rusqlite/SQLite 3.54.1). The SQLite upgrade needed no source change, and a state database written by the previous build was read and executed by the new one. `npm audit` and `cargo audit` report zero vulnerabilities. Cleanup: HTTP, credential and recovery evidence moved into docs/development/evidence/; CHANGELOG rewritten for the Rust milestones; the unreferenced generated root n3n.spec from the prototype was removed.
+
+Validation on Ubuntu 24.04 x86_64 (not Fedora): 33 standard tests plus both opt-in native-keystore tests pass; Clippy (engine, CLI and desktop) and formatting pass; the frontend builds; the native desktop smoke passes 15/15 checks under Xvfb with a disposable keyring; DEB/RPM/AppImage build with verified checksums; the DEB installs, launches for a bounded check and uninstalls. Evidence: milestone-a-validation.txt.
+
+Hosted CI is unavailable: since 2026-11-11 GitHub refuses Actions jobs for account billing/spending-limit reasons. Windows and macOS builds, and the first run of the Ubuntu apt-mirror repair, remain unverified until billing is restored.
+
+PR analysis: #6, #7 and #8 all target main. #8 contains every commit of #6 and every file change of #7. #7's only extra commit is its merge of scoped-http, whose content #8 already has. Merging #7 then #8 sequentially would produce a MILESTONES.md conflict.

@@ -22,8 +22,9 @@ The Python/Electron results are historical. Do not combine their test count, int
 | PostgreSQL/distributed workers | Not implemented | SQLite only |
 | AI, browser, media, hardware integrations | Not implemented | No Rust adapters yet |
 | Native desktop OS automation | Not implemented | Platform APIs require separate authorized adapters |
-| Linux/Windows/macOS CI and packages | Implemented but not fully tested | Execution controls, plugins and cancellation passed all four hosted targets; filesystem and HTTP passed all four hosted targets |
+| Linux/Windows/macOS CI and packages | Implemented but not fully tested | Execution controls, plugins, cancellation, filesystem and HTTP (9e6b4a6) passed all four hosted targets. Credentials, recovery and Milestone A have no hosted results: Actions jobs are refused by account billing. Ubuntu 24.04 local build, packages and desktop smoke pass (evidence/milestone-a-validation.txt) |
 | Signing/notarization | Blocked by external dependency | No signing credentials supplied |
+| Dependency security audit | Implemented and tested | 2026-12-18: `npm audit` and `cargo audit` report 0 vulnerabilities; residual informational RustSec warnings listed below |
 
 Current known limits: no durable distributed job queue, no automatic crash replay, no portable encrypted secret fallback, no subworkflows. Scheduled runs execute sequentially in the background service. Concurrent manual runs through different clients are not centrally rate-limited. Editor retry/conditional-port controls and advanced debugging are not yet exposed. Workflow/node extension metadata and editor settings/retry policies are preserved; unknown fields do not imply implemented behavior. Do not import production workflows without reviewing the exported result.
 
@@ -44,3 +45,7 @@ Branch `feature/native-execution-controls` adds `n3n engine stop`, `workflow uns
 The desktop exposes an explicit Approve and resume button alongside the inspectable run history. This is not a grant of host permissions. Cancellation now has separate native CLI and desktop controls. Folder permissions are explicit local grants; broader OS automation permissions remain unimplemented.
 
 The control follow-up passes 13 native tests locally (10 engine and 3 native CLI tests), including an actual detached service lifecycle. The native Tauri window also passes the approval-button and timeout-preservation checks. These source changes are newer than the initial local release artifacts; use artifact PROVENANCE.json and the CI run commit to identify exactly what a package contains.
+
+## Dependency audit — 2026-12-18
+
+Milestone A upgraded Vite to 8.4.4 (GHSA-p4f5-76q4-ffq7), serde_json to 1.0.157, url to 2.5.9, cookie to 0.18.4 and rusqlite to 0.41.1 (bundled SQLite 3.54.1, RUSTSEC-2026-0459). `npm audit` and `cargo audit` report no vulnerabilities. Remaining informational RustSec warnings: `glib` 0.18.5 (unsound iterator, RUSTSEC-2024-0429) and `proc-macro-error` (unmaintained) come from Tauri's GTK3 stack and require an upstream Tauri migration. `chrono`, `zbus_names`, `zvariant` and `zvariant_derive` (unmaintained) appear in Cargo.lock but in no compiled dependency graph. CI enforces `npm audit` only; `cargo audit` is currently a manual check.

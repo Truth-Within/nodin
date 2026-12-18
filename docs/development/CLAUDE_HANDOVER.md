@@ -4,6 +4,8 @@ Audit date: 2026-12-18. Auditor: Claude Code (cloud session, Ubuntu 24.04 x86_64
 Scope: whole repository, every remote branch, open pull requests, hosted CI history, local build/test/desktop verification.
 No application code was changed during this audit.
 
+> **Status update (Milestone A, 2026-12-18):** §5.1 items 2 and 4 and parts of §5.2 have since been addressed: dependency advisories were fixed, evidence was filed, the CHANGELOG was updated, the stale spec was removed, and the PR analysis is complete. See the Milestone A entry in `MILESTONES.md`. This document otherwise remains the audit snapshot.
+
 ---
 
 ## 1. Executive summary

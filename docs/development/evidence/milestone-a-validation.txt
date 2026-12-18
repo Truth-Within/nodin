@@ -1,0 +1,46 @@
+Milestone A local validation — 2026-12-18
+Source: feature/execution-recovery at f7c8dc4 (dependency fixes on top of Codex head 86a57f7)
+Host: Ubuntu 24.04.5 LTS x86_64 cloud container; Rust 1.97.0; Node 22.23.5 (CI pins Node 24); WebKitGTK 4.1 2.52.6
+GitHub-hosted CI: NOT available (Actions jobs refused by account billing/spending limit). Nothing below is hosted evidence.
+
+Security audits
+  npm audit --audit-level=high      0 vulnerabilities (info/low/moderate/high/critical all 0)
+  cargo audit (569 crates)          0 vulnerabilities
+    remaining informational warnings (not vulnerabilities):
+      glib 0.18.5 unsound RUSTSEC-2024-0429, proc-macro-error 1.0.4 unmaintained RUSTSEC-2024-0370
+        -> inherited from Tauri's GTK3 stack (gtk/webkit2gtk/tao/wry/muda); fixed only upstream
+      chrono 0.4.45, zbus_names 3.0.0, zvariant 4.2.0, zvariant_derive 4.2.0 unmaintained
+        -> present in Cargo.lock; `cargo tree --workspace -e all --target all` shows them in no built graph
+
+Rust
+  cargo fmt --all -- --check                                  pass
+  cargo clippy -p nodin-core -p n3n --locked -- -D warnings   pass
+  cargo clippy -p nodin-desktop --locked -- -D warnings       pass
+  cargo test -p nodin-core -p n3n --locked                    33 passed, 0 failed, 2 ignored
+  cargo test ... -- --ignored (disposable gnome-keyring)      2 passed (native_store_authenticated_http_and_redaction,
+                                                              native_cli_secret_input_is_not_echoed)
+  SQLite upgrade compatibility: state created and run by the previous release n3n (rusqlite 0.37) was listed
+  and executed again by the new build (rusqlite 0.41.1 / SQLite 3.54.1).
+
+Frontend
+  npm ci, npm run format:check, npm run ui:build (vite 8.4.4) pass
+
+Desktop
+  cargo build -p nodin-desktop --features tauri/custom-protocol   pass
+  scripts/smoke_desktop.py under xvfb-run + dbus-run-session + gnome-keyring: passed, 15/15 checks
+    native window rendered React Flow; CLI workflow loaded through Tauri IPC; UI run; Rust execution succeeded;
+    shared SQLite history; approval resume; plugin install/execute/remove; cancellation; folder grant/create/revoke;
+    HTTP grant/real request/revoke; native credential store/grant/revoke/cleanup; recovery review/resume;
+    independent filesystem content verification
+
+Linux packaging (CI steps reproduced locally)
+  cargo build -p n3n --release --target x86_64-unknown-linux-gnu; n3n doctor   pass
+  npm run desktop:build -- --target x86_64-unknown-linux-gnu                     DEB, RPM, AppImage built
+  python3 scripts/collect_release.py x86_64-unknown-linux-gnu; sha256sum -c      all OK
+    b534816df2718925fcad3676580a137adfd4a76957b989b7c7e33e67a72faf27  nodin_0.2.0_amd64.deb
+    222ed330cec808392d6becc3a7000cc65b97bc7eaa18781fefe504ecf40650e9  n3n-0.2.0-dev.1-x86_64-unknown-linux-gnu.tar.gz
+  apt install ./nodin_0.2.0_amd64.deb; packaged /usr/bin/nodin under Xvfb stayed running for the 10 s bound,
+  created its SQLite state, no panic; apt remove succeeded. Not an interactive packaged-UI test.
+
+Not verified here: Windows x64, macOS Intel, macOS Apple Silicon (no local runtime; hosted CI unavailable),
+RPM/AppImage installation, Fedora.
