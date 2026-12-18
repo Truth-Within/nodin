@@ -22,7 +22,7 @@ The Python/Electron results are historical. Do not combine their test count, int
 | PostgreSQL/distributed workers | Not implemented | SQLite only |
 | AI, browser, media, hardware integrations | Not implemented | No Rust adapters yet |
 | Native desktop OS automation | Not implemented | Platform APIs require separate authorized adapters |
-| Linux/Windows/macOS CI and packages | Implemented but not fully tested | Execution controls, plugins, cancellation, filesystem and HTTP (9e6b4a6) passed all four hosted targets. Credentials, recovery and Milestone A have no hosted results: Actions jobs are refused by account billing. Ubuntu 24.04 local build, packages and desktop smoke pass (evidence/milestone-a-validation.txt) |
+| Linux/Windows/macOS CI and packages | Implemented but not fully tested | Execution controls, plugins, cancellation, filesystem and HTTP (9e6b4a6) passed all four hosted targets. Credentials, recovery and Milestone A (4d67b0c, run 50397763467) passed all four hosted targets. Ubuntu 24.04 local desktop smoke and DEB install pass (evidence/milestone-a-validation.txt) |
 | Signing/notarization | Blocked by external dependency | No signing credentials supplied |
 | Dependency security audit | Implemented and tested | 2026-12-18: `npm audit` and `cargo audit` report 0 vulnerabilities; residual informational RustSec warnings listed below |
 

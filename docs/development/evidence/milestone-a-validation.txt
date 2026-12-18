@@ -1,7 +1,7 @@
 Milestone A local validation — 2026-12-18
 Source: feature/execution-recovery at f7c8dc4 (dependency fixes on top of Codex head 86a57f7)
 Host: Ubuntu 24.04.5 LTS x86_64 cloud container; Rust 1.97.0; Node 22.23.5 (CI pins Node 24); WebKitGTK 4.1 2.52.6
-GitHub-hosted CI: NOT available (Actions jobs refused by account billing/spending limit). Nothing below is hosted evidence.
+Local results below. Hosted CI (added after the push): Hosted CI run 50397763467 at 4d67b0c passed on all four targets (2026-12-18): Ubuntu x64, Windows x64, macOS Intel and macOS Apple Silicon. Each target passed formatting, Clippy, native tests (33 passed and 2 opt-in keystore tests ignored; Windows ran 32 because the symlink test is Unix-only), the frontend build, `npm audit`, the release CLI `doctor` check, desktop packages and artifact collection. The Ubuntu prerequisite step using the canonical HTTPS mirror completed in 26 s. GitHub Actions billing is restored. Windows and macOS GUI interaction and installer installation remain unverified.
 
 Security audits
   npm audit --audit-level=high      0 vulnerabilities (info/low/moderate/high/critical all 0)
@@ -42,5 +42,4 @@ Linux packaging (CI steps reproduced locally)
   apt install ./nodin_0.2.0_amd64.deb; packaged /usr/bin/nodin under Xvfb stayed running for the 10 s bound,
   created its SQLite state, no panic; apt remove succeeded. Not an interactive packaged-UI test.
 
-Not verified here: Windows x64, macOS Intel, macOS Apple Silicon (no local runtime; hosted CI unavailable),
-RPM/AppImage installation, Fedora.
+Not verified locally: Windows and macOS (see hosted run above, which covers builds/tests/packages only, not GUI), RPM/AppImage installation, Fedora.
