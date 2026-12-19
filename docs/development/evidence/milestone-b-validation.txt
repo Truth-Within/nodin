@@ -1,0 +1,52 @@
+Milestone B local validation — 2026-12-19T05:19Z
+Host: Ubuntu 24.04.5 LTS x86_64; rustc 1.97.0; node v22.23.5
+Source: feature/editor-completeness working tree on top of 98a3d12
+
+== cargo fmt --check
+ok
+== prettier format:check
+All matched files use Prettier code style!
+== clippy (workspace, all targets, -D warnings)
+ok
+== cargo test --workspace
+passed 40 failed 0 ignored (opt-in keystore) 2
+== npm run test:ui
+# tests 11
+# pass 11
+# fail 0
+== npm run ui:build
+✓ built in 176ms
+== npm audit
+found 0 vulnerabilities
+== cargo audit
+warning: 6 allowed warnings found
+exit status 0 (no vulnerabilities)
+== opt-in native keystore tests (--ignored, disposable gnome-keyring)
+passed 2 failed 0
+== native desktop smoke (debug build, custom-protocol, Xvfb + dbus + disposable gnome-keyring)
+passed: True checks: 22
+ - native window rendered React Flow
+ - CLI workflow loaded through Tauri IPC
+ - UI run clicked
+ - Rust execution succeeded
+ - shared SQLite history inspected
+ - approval button resumes persisted checkpoint
+ - desktop installs declarative plugin and refreshes node library
+ - installed plugin executes through shared Rust engine
+ - desktop removes plugin and refreshes node library
+ - desktop cancels waiting execution and persists cancelled status
+ - desktop grants a folder, creates a file, and revokes access
+ - desktop grants HTTP access, requests a real server, inspects JSON and revokes access
+ - desktop stores disposable native credential, clears input, grants and revokes access; cleanup deletes entry
+ - desktop presents recovery review and resumes failed run with persisted recovery history
+ - desktop builds IF/ELSE by connecting labelled true/false handles; ports persist and execution takes the true branch while skipping false
+ - typed forms configure logic.if and data.set; retry attempts/backoff and workflow timeout controls persist; invalid Advanced JSON is explained inline and changes nothing
+ - execution inspector colours the canvas only for the edited workflow, lists node details read-only, and inspecting never changes the workflow
+ - inspector approves and cancels a waiting execution
+ - unsaved edits prompt before New or opening another workflow; Keep editing preserves them, Discard replaces them
+ - save validates through the engine first: an invalid retry policy shows the engine error and nothing is saved
+ - delete asks for confirmation, removes the workflow and its folder and HTTP grants, and keeps execution history
+ - independent filesystem content verification
+
+Visual check: the UI was rendered in headless Chromium at 1440x900 and 760x900 against a mocked IPC to review the inspector, error banner and confirmation dialog layout.
+Not covered locally: Windows/macOS GUI interaction (hosted CI builds and tests those targets but does not drive the desktop UI).

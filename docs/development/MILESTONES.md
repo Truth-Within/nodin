@@ -102,3 +102,17 @@ From 2026-11-11, GitHub refused Actions jobs for account billing reasons. Hosted
 PR analysis: #6, #7 and #8 all target main. #8 contains every commit of #6 and every file change of #7. #7's only extra commit is its merge of scoped-http, whose content #8 already has. Merging #7 then #8 sequentially would produce a MILESTONES.md conflict.
 
 Security follow-up (2026-12-19): added `.github/workflows/security-audit.yml` and `.cargo/audit.toml`. cargo-audit 0.23.0 scans Cargo.lock on push, pull request and weekly; vulnerabilities fail through its exit status, and unmaintained, unsound and yanked findings remain visible warnings. No advisory is ignored. Verified locally: the current lockfile exits 0 with 6 warnings, and the pre-remediation lockfile from 86a57f7 exits 1 with 6 vulnerabilities. Policy and the warning inventory are in docs/development/security-audit.md. This also corrects the earlier claim that chrono and zbus/zvariant were not compiled: they reach nodin through Tauri build tooling and the Linux keyring backend.
+
+## Milestone B: editor completeness — 2026-12-19 (Claude Code)
+
+Approved scope, on branch `feature/editor-completeness` from main `a43df1d`:
+
+1. Editor split into `api.ts`, `graph.ts`, `runs.ts` and focused components with unchanged DOM order and texts (15/15 smoke checks before any feature work).
+2. Visual IF/ELSE: `logic.if` exposes labelled true/false/always handles; connections persist the engine port; edge labels and colours; execution verified through the UI (true branch succeeds, false branch skipped).
+3. Retry attempts/backoff per node and workflow timeout, within the engine's limits (1–10, 0–60 s, 0.01–86400 s); the engine still validates.
+4. Typed forms for the built-in node types with the Advanced JSON fallback; invalid JSON is explained inline and changes nothing.
+5. Execution inspector: tabbed right panel, run history, read-only node details through the new `run_get` IPC, canvas status colouring for the edited workflow only, Approve/Cancel/Review-and-resume for the selected run.
+6. Unsaved-change indicator and in-app confirmation before New/Open; Save validates through the new `validate` IPC and shows the engine's message; transactional `Engine::delete_workflow` with CLI `workflow delete --yes`, desktop confirmation and a documented policy that keeps execution history (docs/workflow-engine/deletion-policy.md).
+7. Tests: 6 engine deletion tests (including resume of a retained run after deletion), 1 CLI test, 11 frontend unit tests (`npm run test:ui`, added to CI), 22 native desktop smoke checks (7 new). Docs: docs/desktop/editor.md.
+
+Known limits: closing the window does not prompt about unsaved edits; no undo/redo; the node registry refactor and keyring 4 migration remain separately gated. Evidence: evidence/milestone-b-validation.txt.

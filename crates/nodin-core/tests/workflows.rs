@@ -234,3 +234,28 @@ fn uuid_like() -> String {
     // Fixed, valid UUID text; run locks require UUID identifiers.
     "6f1c2b9e-3a4d-4e5f-8a7b-9c0d1e2f3a4b".into()
 }
+
+#[tokio::test]
+async fn retained_run_of_deleted_workflow_resumes_from_snapshot_without_old_grants() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = Engine::open(root.path()).unwrap();
+    engine
+        .save(&workflow(
+            "reader",
+            json!([{"id":"read","type":"file.read","parameters":{"path":"x.txt"}}]),
+        ))
+        .unwrap();
+    let failed = engine.run("reader", Value::Null).await.unwrap();
+    assert_eq!(failed["status"], "failed");
+    engine.delete_workflow("reader").unwrap();
+    assert!(engine.workflow("reader").is_err());
+
+    // The snapshot is still resumable, but no folder grant exists any more.
+    let resumed = engine
+        .resume(failed["id"].as_str().unwrap(), true)
+        .await
+        .unwrap();
+    assert_eq!(resumed["status"], "failed");
+    assert_eq!(resumed["recoveries"].as_array().unwrap().len(), 1);
+    assert_eq!(resumed["workflow"]["id"], "reader");
+}

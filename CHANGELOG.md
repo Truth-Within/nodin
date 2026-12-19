@@ -10,6 +10,9 @@ All versions are development previews. Nothing here is a stable or signed releas
 - Added the `cargo audit` CI workflow (`security-audit.yml`, pushes, pull requests and weekly). It fails on RustSec vulnerabilities and keeps informational warnings visible. Policy: `docs/development/security-audit.md`.
 
 ### Added
+- Workflow deletion: transactional `Engine::delete_workflow`, `n3n workflow delete ID --yes` and a confirmed desktop Delete. Versions, schedule and grants are removed; execution history is kept (docs/workflow-engine/deletion-policy.md).
+- Desktop editor completeness: labelled `logic.if` true/false outputs, typed node forms with Advanced JSON fallback, retry and workflow-timeout controls, engine validation before save, unsaved-change protection, and a tabbed execution inspector with read-only run details and canvas status colours (docs/desktop/editor.md).
+- Frontend unit tests (`npm run test:ui`) in CI.
 - Reviewed recovery of failed, timed-out and interrupted executions (`n3n runs resume ID --acknowledge-side-effects`, desktop review panel), per-run OS file locks and bounded recovery audit history. (PR #8)
 - Native OS credential store (Secret Service, Credential Manager, Keychain) for bearer tokens, with definition-bound credential grants, hidden CLI input and desktop management. (PR #7)
 - `http.request` node with definition-bound origin/method grants, Rustls, no redirects/proxies/automatic retries, and 1 MiB request/response bounds. (PR #6)
