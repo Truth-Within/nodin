@@ -1,6 +1,6 @@
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
-use nodin_core::{Engine, Workflow};
+use nodin_core::Engine;
 use serde_json::{json, Value};
 use std::{
     path::PathBuf,
