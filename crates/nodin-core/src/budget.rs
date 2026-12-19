@@ -116,6 +116,25 @@ pub fn check(w: &Workflow) -> Result<()> {
             _ => bail!("settings.concurrency must be a whole number from 1 to {MAX_CONCURRENCY}"),
         }
     }
+    if let Some(policy) = w.settings.get("retention").filter(|v| !v.is_null()) {
+        let Some(o) = policy.as_object() else {
+            bail!("settings.retention must be an object")
+        };
+        for (key, value) in o {
+            match key.as_str() {
+                "maxAgeDays"
+                    if value
+                        .as_f64()
+                        .is_some_and(|d| d.is_finite() && (0.0..=36500.0).contains(&d)) => {}
+                "maxRuns"
+                    if value
+                        .as_u64()
+                        .is_some_and(|n| (1..=10_000_000).contains(&n)) => {}
+                "maxAgeDays" | "maxRuns" => bail!("settings.retention.{key} is out of range"),
+                _ => bail!("Unknown retention setting settings.retention.{key}"),
+            }
+        }
+    }
     if let Some(b) = w.settings.get("budgets").filter(|v| !v.is_null()) {
         let Some(o) = b.as_object() else {
             bail!("settings.budgets must be an object")

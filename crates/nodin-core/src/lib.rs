@@ -37,6 +37,7 @@ mod filesystem;
 mod grants;
 mod http;
 pub mod jobs;
+pub mod maintenance;
 mod plugins;
 pub mod portable;
 mod recovery;
@@ -46,6 +47,7 @@ mod service;
 pub mod store;
 pub mod trust;
 mod workflows;
+pub use maintenance::restore;
 pub use plugins::Plugin;
 pub use schema::SCHEMA_VERSION;
 pub type SecretString = zeroize::Zeroizing<String>;
@@ -268,9 +270,36 @@ impl Engine {
     /// Refuses a database with a newer schema than [`SCHEMA_VERSION`] without
     /// changing it, and backs an existing database up before migrating it.
     pub fn open(root: impl AsRef<Path>) -> Result<Self> {
+        let created = !root.as_ref().exists();
         std::fs::create_dir_all(root.as_ref())?;
+        // The home is the trust boundary between local clients and the
+        // service (ADR-004 as amended in H1): owner-only on Unix.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if created {
+                std::fs::set_permissions(root.as_ref(), std::fs::Permissions::from_mode(0o700))?;
+            }
+        }
+        let _ = created;
         // Separate database until an explicit, verified prototype migration exists.
         let db = schema::open_database(root.as_ref())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for file in [
+                "nodin-rust.sqlite",
+                "nodin-rust.sqlite-wal",
+                "nodin-rust.sqlite-shm",
+            ] {
+                let path = root.as_ref().join(file);
+                if let Ok(meta) = std::fs::metadata(&path) {
+                    if meta.permissions().mode() & 0o077 != 0 {
+                        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+                    }
+                }
+            }
+        }
         let engine = Self {
             db: Arc::new(Mutex::new(db)),
             root: root.as_ref().to_owned(),
@@ -283,7 +312,10 @@ impl Engine {
                 std::process::id(),
                 &uuid::Uuid::new_v4().simple().to_string()[..8]
             )),
-            lease_seconds: jobs::DEFAULT_LEASE_SECONDS,
+            lease_seconds: std::env::var("NODIN_LEASE_SECONDS")
+                .ok()
+                .and_then(|v| v.parse::<f64>().ok())
+                .map_or(jobs::DEFAULT_LEASE_SECONDS, |s| s.clamp(0.3, 3600.0)),
             slots: Arc::new(tokio::sync::Semaphore::new(budget::GLOBAL_CONCURRENCY)),
             signals: Arc::default(),
             _alive: Arc::new(()),

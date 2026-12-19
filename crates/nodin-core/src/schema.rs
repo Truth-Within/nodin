@@ -82,6 +82,22 @@ pub fn schema_version(db: &Connection) -> Result<i64> {
 }
 
 pub(crate) fn open_database(root: &Path) -> Result<Connection> {
+    // WAL needs shared-memory locking that network filesystems do not
+    // provide reliably (M-13): refuse, unless explicitly allowed, and then
+    // use the rollback journal (one process at a time).
+    let network = match maintenance::fs_kind(root) {
+        maintenance::FsKind::Network(kind) => {
+            if std::env::var("NODIN_ALLOW_NETWORK_FS").as_deref() != Ok("1") {
+                bail!(
+                    "The nodin home {} is on a network filesystem ({kind}). SQLite's write-ahead log is not safe there and data could be corrupted. \
+                     Move NODIN_HOME to a local disk, or set NODIN_ALLOW_NETWORK_FS=1 to use the slower rollback journal with one nodin process at a time",
+                    root.display()
+                )
+            }
+            true
+        }
+        maintenance::FsKind::Local => false,
+    };
     let db = Connection::open(root.join("nodin-rust.sqlite"))?;
     db.busy_timeout(Duration::from_secs(5))?;
     let current = schema_version(&db)?;
@@ -94,9 +110,15 @@ pub(crate) fn open_database(root: &Path) -> Result<Connection> {
     // WAL checkpoints run off the write path (see `wal_maintenance`), so a
     // node checkpoint never pays for a periodic WAL copy. Commits stay
     // durable: synchronous is FULL, the SQLite default for WAL here.
-    db.execute_batch(
-        "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA wal_autocheckpoint=0;",
-    )?;
+    if network {
+        db.execute_batch(
+            "PRAGMA journal_mode=DELETE; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;",
+        )?;
+    } else {
+        db.execute_batch(
+            "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA wal_autocheckpoint=0;",
+        )?;
+    }
     if current > 0 && current < SCHEMA_VERSION {
         backup_before_migration(&db, root, current)?;
     }

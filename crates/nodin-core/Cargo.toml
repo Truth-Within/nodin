@@ -21,6 +21,8 @@ ed25519-dalek = { version = "3", default-features = false, features = ["zeroize"
 getrandom = "0.3"
 hex = "0.4"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }
 tempfile = "3"

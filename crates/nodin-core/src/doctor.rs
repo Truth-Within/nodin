@@ -52,6 +52,18 @@ impl Engine {
                 "detail": {"count": interrupted, "hint": "Runs still marked running are either active in a client or were interrupted and need reviewed recovery"},
             }));
         }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&self.root)
+                .map(|m| m.permissions().mode() & 0o777)
+                .unwrap_or(0);
+            checks.push(json!({
+                "check": "home_permissions",
+                "status": if mode & 0o077 == 0 { "pass" } else { "warn" },
+                "detail": {"mode": format!("{mode:o}"), "hint": "Other users can read this nodin home; run chmod 700 on it"},
+            }));
+        }
         let blobs = self.blob_report()?;
         let damaged = blobs["damaged"].as_array().map_or(0, Vec::len);
         checks.push(json!({
