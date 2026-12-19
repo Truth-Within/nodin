@@ -70,7 +70,11 @@ async fn delete_removes_definition_versions_schedule_and_grants_but_keeps_histor
         0
     );
     assert_eq!(
-        count(p, "SELECT COUNT(*) FROM schedules WHERE id=?", "doomed"),
+        count(
+            p,
+            "SELECT COUNT(*) FROM wakeups WHERE kind='schedule' AND workflow_id=?",
+            "doomed"
+        ),
         0
     );
     // Capability grants of every family are gone (schema 7 stores them in `grants`).
@@ -143,7 +147,11 @@ async fn failed_deletion_rolls_back_every_change() {
         2
     );
     assert_eq!(
-        count(p, "SELECT COUNT(*) FROM schedules WHERE id=?", "doomed"),
+        count(
+            p,
+            "SELECT COUNT(*) FROM wakeups WHERE kind='schedule' AND workflow_id=?",
+            "doomed"
+        ),
         1
     );
     assert_eq!(engine.file_grants().unwrap().len(), 1);
@@ -212,7 +220,7 @@ async fn live_execution_blocks_deletion_but_interrupted_runs_do_not() {
     rusqlite::Connection::open(root.path().join("nodin-rust.sqlite"))
         .unwrap()
         .execute(
-            "INSERT INTO runs VALUES(?,?,'running',?,?)",
+            "INSERT INTO runs(id,workflow_id,status,body,created) VALUES(?,?,'running',?,?)",
             rusqlite::params![
                 interrupted,
                 "slow",

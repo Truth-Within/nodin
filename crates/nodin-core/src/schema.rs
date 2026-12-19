@@ -10,7 +10,7 @@
 use super::*;
 
 /// Highest schema version this binary understands.
-pub const SCHEMA_VERSION: i64 = 8;
+pub const SCHEMA_VERSION: i64 = 9;
 
 /// Versions 1–6 were created by idempotent `CREATE TABLE IF NOT EXISTS` steps.
 const V1_TO_V6: &str = "
@@ -91,7 +91,12 @@ pub(crate) fn open_database(root: &Path) -> Result<Connection> {
              It was not opened or changed. Install a newer nodin release to use it"
         )
     }
-    db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
+    // WAL checkpoints run off the write path (see `wal_maintenance`), so a
+    // node checkpoint never pays for a periodic WAL copy. Commits stay
+    // durable: synchronous is FULL, the SQLite default for WAL here.
+    db.execute_batch(
+        "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA wal_autocheckpoint=0;",
+    )?;
     if current > 0 && current < SCHEMA_VERSION {
         backup_before_migration(&db, root, current)?;
     }
@@ -104,11 +109,54 @@ pub(crate) fn open_database(root: &Path) -> Result<Connection> {
     if current < 8 {
         in_immediate_transaction(&db, migrate_v8)?;
     }
+    if current < 9 {
+        in_immediate_transaction(&db, migrate_v9)?;
+    }
     db.execute(
         "INSERT OR IGNORE INTO local_settings VALUES('credential_profile',?)",
         [uuid::Uuid::new_v4().to_string()],
     )?;
     Ok(db)
+}
+
+/// WAL size that starts a background PASSIVE checkpoint.
+pub const WAL_CHECKPOINT_BYTES: u64 = 4 * 1024 * 1024;
+/// WAL size that forces a TRUNCATE checkpoint (briefly waits for writers).
+pub const WAL_TRUNCATE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Keep the WAL bounded from a background thread with its own connection
+/// (ADR-013): PASSIVE checkpoints never block writers; TRUNCATE runs only
+/// when the WAL is very large, and once when the engine is dropped. The
+/// thread ends when `alive` can no longer be upgraded.
+pub(crate) fn wal_maintenance(root: &Path, alive: std::sync::Weak<()>) {
+    let path = root.join("nodin-rust.sqlite");
+    let wal = root.join("nodin-rust.sqlite-wal");
+    let _ = std::thread::Builder::new()
+        .name("nodin-wal".into())
+        .spawn(move || {
+            let Ok(db) = Connection::open(&path) else {
+                return;
+            };
+            let _ = db.busy_timeout(Duration::from_secs(5));
+            let mut ticks = 0u32;
+            loop {
+                std::thread::sleep(Duration::from_millis(200));
+                let live = alive.upgrade().is_some();
+                ticks += 1;
+                if live && !ticks.is_multiple_of(5) {
+                    continue;
+                }
+                let size = std::fs::metadata(&wal).map(|m| m.len()).unwrap_or(0);
+                if !live || size >= WAL_TRUNCATE_BYTES {
+                    let _ = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+                } else if size >= WAL_CHECKPOINT_BYTES {
+                    let _ = db.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |_| Ok(()));
+                }
+                if !live {
+                    return;
+                }
+            }
+        });
 }
 
 /// Copy the whole database before a migration. Returns the backup path.
@@ -160,6 +208,87 @@ fn migrate_v8(db: &Connection) -> Result<()> {
            PRIMARY KEY(kind, subject));
          INSERT INTO migrations VALUES(8);",
     )?;
+    Ok(())
+}
+
+/// Version 9 (H1): normalized run storage, run events, blobs, jobs and
+/// wakeups (ADR-003, ADR-004, ADR-010, ADR-014).
+///
+/// Existing run rows are kept as they are (`format = 1`: whole JSON body) and
+/// stay readable; they are converted to pieces afterwards, row by row
+/// ([`Engine::convert_legacy_runs`]). Interval schedules move from
+/// `schedules` into `wakeups` unchanged (same workflow, interval and next due
+/// time), and every run already paused on a timer wait gets its wakeup.
+fn migrate_v9(db: &Connection) -> Result<()> {
+    if has_version(db, 9)? {
+        return Ok(());
+    }
+    db.execute_batch(
+        "ALTER TABLE runs ADD COLUMN format INTEGER NOT NULL DEFAULT 1;
+         ALTER TABLE runs ADD COLUMN finished REAL;
+         ALTER TABLE runs ADD COLUMN trace_id TEXT;
+         ALTER TABLE runs ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+         CREATE INDEX IF NOT EXISTS runs_by_created ON runs(created DESC, id);
+         CREATE INDEX IF NOT EXISTS runs_by_status ON runs(status);
+         CREATE INDEX IF NOT EXISTS runs_by_workflow ON runs(workflow_id, created DESC);
+         CREATE TABLE run_snapshots(
+           run_id TEXT PRIMARY KEY, workflow TEXT, node_types TEXT, input TEXT);
+         CREATE TABLE node_runs(
+           run_id TEXT NOT NULL, path TEXT NOT NULL,
+           kind TEXT NOT NULL CHECK(kind IN('node','iter','vars')),
+           idx INTEGER NOT NULL DEFAULT 0, body TEXT, blob TEXT,
+           PRIMARY KEY(run_id, path)) WITHOUT ROWID;
+         CREATE TABLE blobs(hash TEXT PRIMARY KEY, size INTEGER NOT NULL, refs INTEGER NOT NULL);
+         CREATE TABLE run_events(
+           seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, at REAL NOT NULL,
+           kind TEXT NOT NULL, node TEXT, trace_id TEXT, data TEXT NOT NULL);
+         CREATE INDEX run_events_by_run ON run_events(run_id, seq);
+         CREATE TABLE jobs(
+           id TEXT PRIMARY KEY, run_id TEXT NOT NULL,
+           kind TEXT NOT NULL CHECK(kind IN('start','resume_wait','recover','approve','resume','handler')),
+           payload TEXT NOT NULL DEFAULT '{}',
+           state TEXT NOT NULL CHECK(state IN('queued','claimed','done','failed','cancelled')),
+           priority INTEGER NOT NULL DEFAULT 0, available_at REAL NOT NULL,
+           owner TEXT, lease_expires_at REAL, attempts INTEGER NOT NULL DEFAULT 0,
+           created REAL NOT NULL, finished REAL, result TEXT);
+         CREATE INDEX jobs_ready ON jobs(state, priority, available_at);
+         CREATE INDEX jobs_by_run ON jobs(run_id);
+         CREATE TABLE wakeups(
+           id TEXT PRIMARY KEY,
+           kind TEXT NOT NULL CHECK(kind IN('wait','schedule','retry')),
+           run_id TEXT, wait_id TEXT, workflow_id TEXT, interval REAL,
+           due_at REAL NOT NULL,
+           state TEXT NOT NULL CHECK(state IN('pending','fired','consumed','cancelled','failed')),
+           created REAL NOT NULL, fired_at REAL, job_id TEXT, detail TEXT);
+         CREATE INDEX wakeups_due ON wakeups(state, due_at);
+         CREATE UNIQUE INDEX wakeups_one_per_wait ON wakeups(run_id, wait_id) WHERE kind='wait';
+         CREATE UNIQUE INDEX wakeups_one_per_schedule ON wakeups(workflow_id) WHERE kind='schedule';",
+    )?;
+    db.execute(
+        "INSERT INTO wakeups(id,kind,workflow_id,interval,due_at,state,created)
+         SELECT 'schedule:'||id,'schedule',id,interval,next,'pending',? FROM schedules",
+        [now()],
+    )?;
+    db.execute_batch("DROP TABLE schedules;")?;
+    let waiting: Vec<(String, String)> = {
+        let mut s = db.prepare("SELECT id, body FROM runs WHERE status='waiting_timer'")?;
+        let rows = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for (id, body) in waiting {
+        let Ok(r) = serde_json::from_str::<Value>(&body) else {
+            continue;
+        };
+        let (Some(wait), Some(due)) = (r["wait"]["id"].as_str(), r["wait"]["dueAt"].as_f64())
+        else {
+            continue;
+        };
+        db.execute(
+            "INSERT OR IGNORE INTO wakeups(id,kind,run_id,wait_id,due_at,state,created) VALUES(?,'wait',?,?,?,'pending',?)",
+            params![uuid::Uuid::new_v4().to_string(), id, wait, due, now()],
+        )?;
+    }
+    db.execute("INSERT INTO migrations VALUES(9)", [])?;
     Ok(())
 }
 

@@ -44,7 +44,10 @@ impl Engine {
             bail!("Workflow has {live} execution(s) running now; wait for them to finish or cancel them before deleting")
         }
         let versions = tx.execute("DELETE FROM versions WHERE id=?", [id])?;
-        let schedules = tx.execute("DELETE FROM schedules WHERE id=?", [id])?;
+        let schedules = tx.execute(
+            "DELETE FROM wakeups WHERE kind='schedule' AND workflow_id=?",
+            [id],
+        )?;
         let revoke = |family: &str| {
             tx.execute(
                 "DELETE FROM grants WHERE workflow_id=? AND family=?",

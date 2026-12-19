@@ -736,3 +736,20 @@ mod builtin {
         },
     ];
 }
+
+/// Whether re-running a node after an interruption cannot repeat an external
+/// effect: nodes without capabilities, folder reads, and HTTP requests with a
+/// safe method (GET, HEAD, OPTIONS). Used to decide automatic recovery (H1).
+pub fn idempotent(node: &crate::Node) -> bool {
+    let Ok(d) = resolve(&node.kind) else {
+        return false;
+    };
+    d.capabilities.iter().all(|c| match c {
+        Capability::Folder { write } => !write,
+        Capability::Credential => true,
+        Capability::Http => {
+            let method = node.parameters["method"].as_str().unwrap_or("GET");
+            ["GET", "HEAD", "OPTIONS"].contains(&method.to_ascii_uppercase().as_str())
+        }
+    })
+}

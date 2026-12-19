@@ -42,7 +42,7 @@ impl Engine {
                 "detail": {"invalid": invalid, "hint": "Invalid grants need review: the workflow's access changed after they were granted"},
             }));
             let interrupted: i64 = db.query_row(
-                "SELECT COUNT(*) FROM runs WHERE status='running'",
+                "SELECT COUNT(*) FROM runs WHERE status IN('running','interrupted')",
                 [],
                 |r| r.get(0),
             )?;
@@ -52,6 +52,13 @@ impl Engine {
                 "detail": {"count": interrupted, "hint": "Runs still marked running are either active in a client or were interrupted and need reviewed recovery"},
             }));
         }
+        let blobs = self.blob_report()?;
+        let damaged = blobs["damaged"].as_array().map_or(0, Vec::len);
+        checks.push(json!({
+            "check": "blobs",
+            "status": if damaged > 0 { "fail" } else if blobs["unreferenced"].as_u64().unwrap_or(0) > 0 { "warn" } else { "pass" },
+            "detail": blobs,
+        }));
         checks.push(self.keyring_check());
         let ok = checks.iter().all(|c| c["status"] != "fail");
         Ok(json!({

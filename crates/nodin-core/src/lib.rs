@@ -35,11 +35,14 @@ pub mod expr;
 mod filesystem;
 mod grants;
 mod http;
+pub mod jobs;
 mod plugins;
 pub mod portable;
 mod recovery;
 pub mod registry;
 mod schema;
+mod service;
+pub mod store;
 pub mod trust;
 mod workflows;
 pub use plugins::Plugin;
@@ -241,7 +244,20 @@ pub struct Engine {
     pub root: PathBuf,
     /// Recorded as the actor of audit events and as `created_by` of grants.
     actor: Arc<str>,
+    /// Re-read and compare every checkpoint (tests; `NODIN_VERIFY_CHECKPOINTS=1`).
+    verify: bool,
+    /// Checkpoint statistics, when recording (benchmarks).
+    stats: Option<Arc<Mutex<Vec<store::CheckpointStat>>>>,
+    /// Executor identity for job claims and leases (ADR-004).
+    owner: Arc<str>,
+    /// Lease length in seconds; heartbeats renew it every third.
+    lease_seconds: f64,
+    /// In-process cancellation signals (the database stays the authority).
+    signals: Arc<Mutex<BTreeMap<String, Arc<tokio::sync::Notify>>>>,
+    /// Dropped with the last clone: stops the WAL maintenance thread.
+    _alive: Arc<()>,
 }
+
 impl Engine {
     /// Open (creating or migrating) the state database under `root`.
     ///
@@ -251,11 +267,53 @@ impl Engine {
         std::fs::create_dir_all(root.as_ref())?;
         // Separate database until an explicit, verified prototype migration exists.
         let db = schema::open_database(root.as_ref())?;
-        Ok(Self {
+        let engine = Self {
             db: Arc::new(Mutex::new(db)),
             root: root.as_ref().to_owned(),
             actor: Arc::from("engine"),
-        })
+            verify: std::env::var("NODIN_VERIFY_CHECKPOINTS").is_ok_and(|v| v == "1"),
+            stats: None,
+            owner: Arc::from(format!(
+                "{}:{}:{}",
+                jobs::host(),
+                std::process::id(),
+                &uuid::Uuid::new_v4().simple().to_string()[..8]
+            )),
+            lease_seconds: jobs::DEFAULT_LEASE_SECONDS,
+            signals: Arc::default(),
+            _alive: Arc::new(()),
+        };
+        schema::wal_maintenance(&engine.root, Arc::downgrade(&engine._alive));
+        // Runs stored before H1 as whole bodies become pieces (lossless,
+        // resumable: each row converts in its own verified transaction).
+        engine.convert_legacy_runs()?;
+        Ok(engine)
+    }
+    /// Re-read every checkpoint and panic if it differs (test aid).
+    pub fn with_verified_checkpoints(mut self) -> Self {
+        self.verify = true;
+        self
+    }
+    /// Record checkpoint sizes and durations (benchmarks, LF-3).
+    pub fn with_checkpoint_stats(mut self) -> Self {
+        self.stats = Some(Arc::default());
+        self
+    }
+    /// Checkpoint statistics recorded so far.
+    pub fn checkpoint_stats(&self) -> Vec<store::CheckpointStat> {
+        self.stats
+            .as_ref()
+            .map(|s| s.lock().unwrap().clone())
+            .unwrap_or_default()
+    }
+    /// Use a shorter or longer lease (tests; the default is 30 s).
+    pub fn with_lease_seconds(mut self, seconds: f64) -> Self {
+        self.lease_seconds = seconds.clamp(0.3, 3600.0);
+        self
+    }
+    /// This engine's executor identity.
+    pub fn owner(&self) -> &str {
+        &self.owner
     }
     /// Name the client (for example `desktop` or `cli`) recorded in audit events.
     pub fn with_actor(mut self, actor: &str) -> Self {
@@ -303,33 +361,36 @@ impl Engine {
         })
         .collect()
     }
+    /// The 100 most recent runs, newest first (full records).
     pub fn runs(&self) -> Result<Vec<Value>> {
-        let db = self.db.lock().unwrap();
-        let mut s = db.prepare("SELECT body FROM runs ORDER BY created DESC LIMIT 100")?;
-        let rows = s.query_map([], |r| r.get::<_, String>(0))?;
-        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+        self.runs_page(None, 100, None)
     }
-    fn checkpoint(&self, r: &Value) -> Result<()> {
-        self.db.lock().unwrap().execute(
-            "INSERT OR REPLACE INTO runs VALUES(?,?,?,?,?)",
-            params![
-                r["id"].as_str(),
-                r["workflow_id"].as_str(),
-                r["status"].as_str(),
-                r.to_string(),
-                r["created"].as_f64()
-            ],
-        )?;
-        Ok(())
+    /// A page of run records, newest first, older than `before` (the
+    /// `created` time of the last run of the previous page, and its id to
+    /// break ties). No overall cap: page until a short page comes back.
+    pub fn runs_page(
+        &self,
+        before: Option<(f64, String)>,
+        limit: usize,
+        workflow: Option<&str>,
+    ) -> Result<Vec<Value>> {
+        let limit = limit.clamp(1, 500) as i64;
+        let db = self.db.lock().unwrap();
+        let ids: Vec<String> = {
+            let (at, id) = before.unwrap_or((f64::INFINITY, String::new()));
+            let at = if at.is_finite() { at } else { f64::MAX };
+            let mut s = db.prepare(
+                "SELECT id FROM runs WHERE (created<? OR (created=? AND id<?))
+                 AND (? IS NULL OR workflow_id=?) ORDER BY created DESC, id DESC LIMIT ?",
+            )?;
+            let rows = s.query_map(params![at, at, id, workflow, workflow, limit], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        ids.iter().map(|id| self.load_run(&db, id)).collect()
     }
     pub fn run_record(&self, id: &str) -> Result<Value> {
-        let body: String = self
-            .db
-            .lock()
-            .unwrap()
-            .query_row("SELECT body FROM runs WHERE id=?", [id], |r| r.get(0))
-            .context("Execution not found")?;
-        Ok(serde_json::from_str(&body)?)
+        let db = self.db.lock().unwrap();
+        self.load_run(&db, id)
     }
     pub async fn run(&self, id: &str, input: Value) -> Result<Value> {
         self.start_run(id, input, None).await
@@ -361,45 +422,85 @@ impl Engine {
         r.as_object_mut().unwrap().remove("waitingNode");
         r.as_object_mut().unwrap().remove("waitingScope");
         r.as_object_mut().unwrap().remove("finished");
-        let changed = self.db.lock().unwrap().execute(
-            "UPDATE runs SET status='running',body=? WHERE id=? AND status='waiting_approval'",
-            params![r.to_string(), id],
+        let job = self.claim_run(&r, "waiting_approval", "approve", None, |tx| {
+            Self::append_event(tx, id, "run.approved", Some(&node), &json!({}))
+        })?;
+        let input = r["input"].clone();
+        self.under_lease(job, id.to_owned(), self.execute_run(w, input, r))
+            .await
+    }
+    /// Atomically move a run from `prior` to `running` (its record already
+    /// updated in `r`), store it and claim a job for it. `job` reuses a job
+    /// this engine already claimed (service execution).
+    pub(crate) fn claim_run(
+        &self,
+        r: &Value,
+        prior: &str,
+        kind: &str,
+        job: Option<String>,
+        extra: impl FnOnce(&Connection) -> Result<()>,
+    ) -> Result<String> {
+        let id = r["id"].as_str().context("Missing execution id")?;
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let changed = tx.execute(
+            "UPDATE runs SET status='running' WHERE id=? AND status=?",
+            params![id, prior],
         )?;
         if changed != 1 {
             bail!("Execution was already claimed by another client")
         }
-        self.execute_run(w, r["input"].clone(), r).await
+        self.write_all(&tx, r)?;
+        let job = match job {
+            Some(job) => job,
+            None => self.claim_inline(&tx, id, kind)?,
+        };
+        extra(&tx)?;
+        tx.commit()?;
+        Ok(job)
     }
     pub fn cancel(&self, id: &str) -> Result<Value> {
-        let mut db = self.db.lock().unwrap();
-        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let body: String = tx
-            .query_row("SELECT body FROM runs WHERE id=?", [id], |row| row.get(0))
-            .context("Execution not found")?;
-        let mut record: Value = serde_json::from_str(&body)?;
-        let status = record["status"].as_str().unwrap_or_default();
-        let waiting = status == "waiting_approval" || executor::WAIT_STATUSES.contains(&status);
-        if status != "running" && !waiting {
-            bail!("Only running or waiting executions can be cancelled")
-        }
-        tx.execute(
-            "INSERT OR IGNORE INTO cancellations VALUES(?,?)",
-            params![id, now()],
-        )?;
-        if waiting {
-            record["status"] = json!("cancelled");
-            record["finished"] = json!(now());
-            for key in ["waitingNode", "waitingScope", "wait"] {
-                record.as_object_mut().unwrap().remove(key);
+        {
+            let mut db = self.db.lock().unwrap();
+            let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let mut record = self.load_run(&tx, id)?;
+            let status = record["status"].as_str().unwrap_or_default().to_owned();
+            let waiting = status == "waiting_approval"
+                || status == "queued"
+                || executor::WAIT_STATUSES.contains(&status.as_str());
+            if status != "running" && !waiting {
+                bail!("Only queued, running or waiting executions can be cancelled")
             }
-            // Loops and sub-workflows paused inside stay "running" while waiting.
-            executor::mark_running(&mut record["nodes"], "cancelled");
             tx.execute(
-                "UPDATE runs SET status='cancelled',body=? WHERE id=?",
-                params![record.to_string(), id],
+                "INSERT OR IGNORE INTO cancellations VALUES(?,?)",
+                params![id, now()],
             )?;
+            if waiting {
+                record["status"] = json!("cancelled");
+                record["finished"] = json!(now());
+                for key in ["waitingNode", "waitingScope", "wait"] {
+                    record.as_object_mut().unwrap().remove(key);
+                }
+                // Loops and sub-workflows paused inside stay "running" while waiting.
+                executor::mark_running(&mut record["nodes"], "cancelled");
+                self.write_all(&tx, &record)?;
+                tx.execute(
+                    "UPDATE wakeups SET state='cancelled', detail='run cancelled' WHERE run_id=? AND state IN('pending','fired')",
+                    [id],
+                )?;
+                tx.execute(
+                    "UPDATE jobs SET state='cancelled', finished=? WHERE run_id=? AND state='queued'",
+                    params![now(), id],
+                )?;
+                Self::append_event(&tx, id, "run.cancelled", None, &json!({"from": status}))?;
+            } else {
+                Self::append_event(&tx, id, "run.cancel_requested", None, &json!({}))?;
+            }
+            tx.commit()?;
         }
-        tx.commit()?;
+        if let Some(signal) = self.signals.lock().unwrap().get(id) {
+            signal.notify_waiters();
+        }
         Ok(json!({"id":id,"status":"cancellation_requested"}))
     }
     fn cancellation_requested(&self, id: &str) -> Result<bool> {
@@ -409,20 +510,44 @@ impl Engine {
             |row| row.get::<_, i64>(0),
         )? > 0)
     }
+    /// Resolve when cancellation of `id` is requested: at once for this
+    /// process (notification), within 250 ms for another process (the
+    /// database row is the authority).
     async fn wait_for_cancellation(&self, id: &str) -> Result<()> {
-        loop {
-            if self.cancellation_requested(id)? {
-                return Ok(());
+        let signal = self
+            .signals
+            .lock()
+            .unwrap()
+            .entry(id.to_owned())
+            .or_default()
+            .clone();
+        let result = async {
+            loop {
+                let notified = signal.notified();
+                if self.cancellation_requested(id)? {
+                    return Ok(());
+                }
+                tokio::select! {
+                    _ = notified => {},
+                    _ = tokio::time::sleep(Duration::from_millis(250)) => {},
+                }
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
         }
+        .await;
+        self.signals.lock().unwrap().remove(id);
+        result
     }
     fn finish_run(&self, record: &mut Value) -> Result<()> {
+        let id = record["id"]
+            .as_str()
+            .context("Missing execution id")?
+            .to_owned();
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        self.check_lease(&tx, &id)?;
         let cancelled: i64 = tx.query_row(
             "SELECT COUNT(*) FROM cancellations WHERE id=?",
-            [record["id"].as_str()],
+            [&id],
             |row| row.get(0),
         )?;
         if cancelled > 0 {
@@ -432,100 +557,43 @@ impl Engine {
             }
             executor::mark_running(&mut record["nodes"], "cancelled");
         }
-        tx.execute(
-            "UPDATE runs SET status=?,body=? WHERE id=?",
-            params![
-                record["status"].as_str(),
-                record.to_string(),
-                record["id"].as_str()
-            ],
-        )?;
+        self.write_all(&tx, record)?;
+        let status = record["status"].as_str().unwrap_or_default().to_owned();
+        if status == "waiting_timer" {
+            let wait = &record["wait"];
+            tx.execute(
+                "INSERT OR IGNORE INTO wakeups(id,kind,run_id,wait_id,due_at,state,created) VALUES(?,'wait',?,?,?,'pending',?)",
+                params![
+                    uuid::Uuid::new_v4().to_string(),
+                    id,
+                    wait["id"].as_str(),
+                    wait["dueAt"].as_f64(),
+                    now()
+                ],
+            )?;
+            Self::append_event(
+                &tx,
+                &id,
+                "wait.scheduled",
+                wait["node"].as_str(),
+                &json!({"wait": wait["id"], "dueAt": wait["dueAt"]}),
+            )?;
+        } else if status == "waiting_event" {
+            let wait = &record["wait"];
+            Self::append_event(
+                &tx,
+                &id,
+                "wait.started",
+                wait["node"].as_str(),
+                &json!({"wait": wait["id"], "event": wait["event"]}),
+            )?;
+        }
+        let mut data = json!({"status": status});
+        if let Some(code) = record.get("errorCode") {
+            data["errorCode"] = code.clone();
+        }
+        Self::append_event(&tx, &id, &format!("run.{status}"), None, &data)?;
         tx.commit()?;
         Ok(())
-    }
-    pub fn schedule(&self, id: &str, interval: f64) -> Result<Value> {
-        self.workflow(id)?;
-        if !interval.is_finite() || !(1.0..=31536000.0).contains(&interval) {
-            bail!("Invalid interval")
-        }
-        self.db.lock().unwrap().execute(
-            "INSERT OR REPLACE INTO schedules VALUES(?,?,?)",
-            params![id, interval, now() + interval],
-        )?;
-        Ok(json!({"id":id,"interval":interval}))
-    }
-    pub fn unschedule(&self, id: &str) -> Result<Value> {
-        let removed = self
-            .db
-            .lock()
-            .unwrap()
-            .execute("DELETE FROM schedules WHERE id=?", [id])?;
-        Ok(json!({"id":id,"removed":removed>0}))
-    }
-    pub fn stop_service(&self) -> Result<Value> {
-        if self.lock_service().is_ok() {
-            return Ok(json!({"status":"not_running"}));
-        }
-        self.db
-            .lock()
-            .unwrap()
-            .execute("INSERT OR REPLACE INTO service_control VALUES(1,1)", [])?;
-        Ok(json!({"status":"stop_requested","mode":"after_current_execution"}))
-    }
-    fn stopping(&self) -> Result<bool> {
-        Ok(self.db.lock().unwrap().query_row(
-            "SELECT COUNT(*) FROM service_control WHERE id=1 AND stop=1",
-            [],
-            |r| r.get::<_, i64>(0),
-        )? > 0)
-    }
-    pub fn lock_service(&self) -> Result<File> {
-        let file = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(self.root.join("rust-engine.lock"))?;
-        file.try_lock_exclusive()
-            .context("Background engine already running")?;
-        Ok(file)
-    }
-    pub async fn serve(&self) -> Result<()> {
-        let _lock = self.lock_service()?;
-        self.db
-            .lock()
-            .unwrap()
-            .execute("DELETE FROM service_control", [])?;
-        loop {
-            if self.stopping()? {
-                return Ok(());
-            }
-            let due: Vec<String> = {
-                let mut db = self.db.lock().unwrap();
-                let tx = db.transaction()?;
-                let ids = {
-                    let mut s = tx.prepare("SELECT id FROM schedules WHERE next<=?")?;
-                    let rows = s.query_map([now()], |r| r.get(0))?;
-                    rows.collect::<rusqlite::Result<Vec<String>>>()?
-                };
-                for id in &ids {
-                    tx.execute(
-                        "UPDATE schedules SET next=?+interval WHERE id=?",
-                        params![now(), id],
-                    )?;
-                }
-                tx.commit()?;
-                ids
-            };
-            for id in due {
-                if self.stopping()? {
-                    return Ok(());
-                }
-                if let Err(e) = self.run(&id, json!({"scheduled":true})).await {
-                    eprintln!("Scheduled execution failed: {e}");
-                }
-            }
-            tokio::select! {_ = tokio::time::sleep(Duration::from_millis(100))=>{},_ = tokio::signal::ctrl_c()=>return Ok(())}
-        }
     }
 }

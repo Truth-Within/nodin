@@ -21,9 +21,20 @@ impl Engine {
             bail!("Review the run first: interrupted operations may have external effects. Explicit acknowledgement is required to resume")
         }
         let _lease = self.lock_run(id)?;
+        self.resume_claimed(id, true, None, false).await
+    }
+    /// Resume with the run lock held. `automatic` marks a recovery the
+    /// service started because every in-flight node is idempotent.
+    pub(crate) async fn resume_claimed(
+        &self,
+        id: &str,
+        acknowledged: bool,
+        job: Option<String>,
+        automatic: bool,
+    ) -> Result<Value> {
         let mut r = self.run_record(id)?;
         let prior = r["status"].as_str().unwrap_or_default().to_owned();
-        if !["running", "failed", "timed_out"].contains(&prior.as_str()) {
+        if !["running", "failed", "timed_out", "interrupted"].contains(&prior.as_str()) {
             bail!("Only interrupted, failed or timed-out executions can resume; approvals use approve, cancelled runs stay cancelled")
         }
         if self.cancellation_requested(id)? {
@@ -46,7 +57,10 @@ impl Engine {
                 )
             })
             .collect::<BTreeMap<_, _>>();
-        let event = json!({"at":now(),"previousStatus":prior,"acknowledgedSideEffects":true,"nodes":previous_nodes,"error":r["error"].clone()});
+        let mut event = json!({"at":now(),"previousStatus":prior,"acknowledgedSideEffects":acknowledged,"nodes":previous_nodes,"error":r["error"].clone()});
+        if automatic {
+            event["automatic"] = json!(true);
+        }
         if r.get("recoveries").is_none() {
             r["recoveries"] = json!([]);
         }
@@ -58,10 +72,27 @@ impl Engine {
         }
         recovery.push(event);
         r["status"] = json!("running");
-        for key in ["error", "finished", "waitingNode", "waitingScope"] {
+        for key in [
+            "error",
+            "errorCode",
+            "budget",
+            "finished",
+            "waitingNode",
+            "waitingScope",
+        ] {
             r.as_object_mut().unwrap().remove(key);
         }
-        self.checkpoint(&r)?;
-        self.execute_run(w, r["input"].clone(), r).await
+        let job = self.claim_run(&r, &prior, "resume", job, |tx| {
+            Self::append_event(
+                tx,
+                id,
+                "run.recovered",
+                None,
+                &json!({"from": prior, "automatic": automatic}),
+            )
+        })?;
+        let input = r["input"].clone();
+        self.under_lease(job, id.to_owned(), self.execute_run(w, input, r))
+            .await
     }
 }

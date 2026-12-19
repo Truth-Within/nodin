@@ -28,6 +28,7 @@ use registry::{permanent, Flow as Kind, NodeDescriptor};
 use serde_json::Map;
 use sha2::Digest;
 use std::{future::Future, pin::Pin};
+use store::Change;
 
 /// Deepest nesting of sub-workflows.
 pub const MAX_SUBWORKFLOW_DEPTH: usize = 8;
@@ -358,13 +359,29 @@ impl Engine {
             let w = self.expand_plugins(&self.workflow(id)?)?;
             validate(&w)?;
             let run_id = uuid::Uuid::new_v4().to_string();
-            let _lease = self.lock_run(&run_id)?;
+            let _lock = self.lock_run(&run_id)?;
             let mut r = json!({"id":run_id,"workflow_id":id,"created":now(),"status":"running","nodes":{},"workflow":w,"nodeTypes":registry::pin(&w)?,"expressionLanguage":workflow_language(&w),"input":input,"approvals":[]});
+            let kind = if handler_for.is_some() {
+                "handler"
+            } else {
+                "start"
+            };
             if let Some(parent) = handler_for {
                 r["errorHandlerFor"] = json!(parent);
             }
-            self.checkpoint(&r)?;
-            self.execute_run(w, input, r).await
+            // Same protocol as the service: the run and its claimed job are
+            // created together, and execution holds the job's lease.
+            let job = {
+                let mut db = self.db.lock().unwrap();
+                let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                self.insert_run(&tx, &r)?;
+                let job = self.claim_inline(&tx, &run_id, kind)?;
+                Self::append_event(&tx, &run_id, "run.started", None, &json!({"job": job}))?;
+                tx.commit()?;
+                job
+            };
+            self.under_lease(job, run_id.clone(), self.execute_run(w, input, r))
+                .await
         })
     }
 
@@ -427,7 +444,13 @@ impl Engine {
                 }
                 if !incoming.is_empty() && live.is_empty() {
                     *at_mut(r, &rec_ptr) = json!({"status":"skipped"});
-                    self.checkpoint(r)?;
+                    self.checkpoint_changes(
+                        r,
+                        &[
+                            Change::Node(&rec_ptr),
+                            Change::Event("node.skipped", Some(nid), json!({"path": rec_ptr})),
+                        ],
+                    )?;
                     continue;
                 }
                 if descriptor.pauses_for_approval
@@ -448,6 +471,7 @@ impl Engine {
                     _ => json!(live.iter().map(|(_, v)| v.clone()).collect::<Vec<_>>()),
                 };
                 let env = self.environment(r, f, &data);
+                let started = std::time::Instant::now();
                 let result = match descriptor.flow {
                     Kind::Loop => self.run_loop(r, f, n, &rec_ptr, &env, token).await,
                     Kind::Subworkflow => {
@@ -473,7 +497,23 @@ impl Engine {
                         for key in ["error", "retryable", "handled"] {
                             rec.as_object_mut().unwrap().remove(key);
                         }
-                        self.checkpoint(r)?;
+                        let vars = format!("{}/vars", f.vars);
+                        let iterations = format!("{rec_ptr}/iterations/");
+                        let mut changes = vec![
+                            Change::Node(&rec_ptr),
+                            Change::Event(
+                                "node.succeeded",
+                                Some(nid),
+                                json!({"path": rec_ptr, "durationMs": started.elapsed().as_millis() as u64}),
+                            ),
+                        ];
+                        if descriptor.flow == Kind::SetVariable {
+                            changes.push(Change::Vars(&vars));
+                        }
+                        if descriptor.flow == Kind::Loop {
+                            changes.push(Change::Clear(iterations));
+                        }
+                        self.checkpoint_changes(r, &changes)?;
                     }
                     Err(e) => {
                         let handled = f
@@ -491,7 +531,17 @@ impl Engine {
                         rec["retryable"] = json!(retryable);
                         if handled {
                             rec["handled"] = json!(true);
-                            self.checkpoint(r)?;
+                            self.checkpoint_changes(
+                                r,
+                                &[
+                                    Change::Node(&rec_ptr),
+                                    Change::Event(
+                                        "node.failed",
+                                        Some(nid),
+                                        json!({"path": rec_ptr, "handled": true, "retryable": retryable, "durationMs": started.elapsed().as_millis() as u64}),
+                                    ),
+                                ],
+                            )?;
                             continue;
                         }
                         return Err(e);
@@ -542,7 +592,17 @@ impl Engine {
     ) -> Result<Step> {
         for attempt in 1..=n.retry.attempts {
             *at_mut(r, rec_ptr) = json!({"status":"running","attempts":attempt});
-            self.checkpoint(r)?;
+            self.checkpoint_changes(
+                r,
+                &[
+                    Change::Node(rec_ptr),
+                    Change::Event(
+                        "node.started",
+                        Some(&n.id),
+                        json!({"path": rec_ptr, "attempt": attempt}),
+                    ),
+                ],
+            )?;
             let call = d.handler.execute(registry::NodeContext {
                 engine: self,
                 workflow: f.workflow,
@@ -601,16 +661,21 @@ impl Engine {
                 items.len()
             )));
         }
+        let fresh = !at(r, rec_ptr)["iterations"].is_array();
         {
             let rec = at_mut(r, rec_ptr);
             // Keep finished iterations when continuing (approval, wait, resume).
-            if !rec["iterations"].is_array() {
+            if fresh {
                 *rec = json!({"status":"running","iterations":[],"count":items.len()});
             } else {
                 rec["status"] = json!("running");
             }
         }
-        self.checkpoint(r)?;
+        let mut changes = vec![Change::Node(rec_ptr)];
+        if fresh {
+            changes.insert(0, Change::Clear(format!("{rec_ptr}/")));
+        }
+        self.checkpoint_changes(r, &changes)?;
         let order = frame_order(&f.order_all(), &f.owners, Some(&n.id));
         let frame_ptr = format!("{rec_ptr}/frame");
         loop {
@@ -620,6 +685,13 @@ impl Engine {
             }
             if at(r, &frame_ptr)["index"] != json!(index) {
                 *at_mut(r, &frame_ptr) = json!({"index": index, "nodes": {}});
+                self.checkpoint_changes(
+                    r,
+                    &[
+                        Change::Clear(format!("{frame_ptr}/")),
+                        Change::Node(rec_ptr),
+                    ],
+                )?;
             }
             let item = items[index].clone();
             let mut outer = f.outer.clone();
@@ -667,7 +739,19 @@ impl Engine {
                     rec["resultBytes"] = json!(size);
                     rec["iterations"].as_array_mut().unwrap().push(result);
                     rec.as_object_mut().unwrap().remove("frame");
-                    self.checkpoint(r)?;
+                    self.checkpoint_changes(
+                        r,
+                        &[
+                            Change::Iteration(rec_ptr, index),
+                            Change::Clear(format!("{frame_ptr}/")),
+                            Change::Node(rec_ptr),
+                            Change::Event(
+                                "loop.iteration",
+                                Some(&n.id),
+                                json!({"path": rec_ptr, "index": index}),
+                            ),
+                        ],
+                    )?;
                 }
                 Ok(false) => return Ok(Step::Paused),
                 Err(e) => return Err(e.context(format!("Loop {} iteration {index} failed", n.id))),
@@ -746,9 +830,10 @@ impl Engine {
                 "Sub-workflow {id} uses expression language {language}, newer than this nodin supports"
             )));
         }
+        let fresh = pinned.is_none() || !at(r, rec_ptr)["child"].is_object();
         {
             let rec = at_mut(r, rec_ptr);
-            if pinned.is_none() || !rec["child"].is_object() {
+            if fresh {
                 *rec = json!({
                     "status": "running", "workflow": id, "version": version,
                     "child": {"nodes": {}, "nodeTypes": registry::pin(&child)?, "expressionLanguage": language}
@@ -757,7 +842,11 @@ impl Engine {
                 rec["status"] = json!("running");
             }
         }
-        self.checkpoint(r)?;
+        let mut changes = vec![Change::Node(rec_ptr)];
+        if fresh {
+            changes.insert(0, Change::Clear(format!("{rec_ptr}/child/")));
+        }
+        self.checkpoint_changes(r, &changes)?;
         let owners = loop_owners(&child)?;
         let child_ptr = format!("{rec_ptr}/child");
         let frame = Frame {
@@ -904,7 +993,21 @@ impl Engine {
         payload: Option<Value>,
         early: bool,
     ) -> Result<Value> {
-        let _lease = self.lock_run(id)?;
+        let _lock = self.lock_run(id)?;
+        self.resume_wait_claimed(id, wait_id, payload, early, None)
+            .await
+    }
+
+    /// [`Engine::resume_wait`] with the run lock held; `job` is the
+    /// service's claimed job when a wakeup resumes the wait.
+    pub(crate) async fn resume_wait_claimed(
+        &self,
+        id: &str,
+        wait_id: &str,
+        payload: Option<Value>,
+        early: bool,
+        job: Option<String>,
+    ) -> Result<Value> {
         let mut r = self.run_record(id)?;
         let prior = r["status"].as_str().unwrap_or_default().to_owned();
         if !WAIT_STATUSES.contains(&prior.as_str()) {
@@ -952,14 +1055,28 @@ impl Engine {
         r.as_object_mut().unwrap().remove("wait");
         r.as_object_mut().unwrap().remove("finished");
         r["status"] = json!("running");
-        let changed = self.db.lock().unwrap().execute(
-            "UPDATE runs SET status='running',body=? WHERE id=? AND status=?",
-            params![r.to_string(), id, prior],
-        )?;
-        if changed != 1 {
-            bail!("Execution was already claimed by another client")
-        }
-        self.execute_run(w, r["input"].clone(), r).await
+        let automatic = job.is_some();
+        let job = self.claim_run(&r, &prior, "resume_wait", job, |tx| {
+            // The wakeup (if any) is consumed in the same transaction.
+            tx.execute(
+                "UPDATE wakeups SET state='consumed', detail=? WHERE run_id=? AND wait_id=? AND state IN('pending','fired')",
+                params![
+                    if automatic { "resumed by the timer service" } else if early { "resumed early by hand" } else { "resumed by hand" },
+                    id,
+                    wait_id
+                ],
+            )?;
+            Self::append_event(
+                tx,
+                id,
+                "wait.resumed",
+                wait["node"].as_str(),
+                &json!({"wait": wait_id, "early": early, "byTimer": automatic}),
+            )
+        })?;
+        let input = r["input"].clone();
+        self.under_lease(job, id.to_owned(), self.execute_run(w, input, r))
+            .await
     }
 
     /// Resume an event wait by the token returned when the wait started.
@@ -968,6 +1085,7 @@ impl Engine {
         let hash = hex::encode(sha2::Sha256::digest(token.trim().as_bytes()));
         let found = {
             let db = self.db.lock().unwrap();
+            // The wait lives in the head (format 2) or the whole body (format 1).
             let mut s = db.prepare("SELECT id, body FROM runs WHERE status='waiting_event'")?;
             let rows = s.query_map([], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))

@@ -386,7 +386,12 @@ fn workflow_delete_requires_confirmation_and_keeps_history() {
     assert!(call(vec!["workflow", "import", input.to_str().unwrap()])
         .status
         .success());
-    assert!(call(vec!["workflow", "run", "temp"]).status.success());
+    let ran = call(vec!["workflow", "run", "temp"]);
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
     assert!(call(vec!["workflow", "schedule", "temp", "--every", "60"])
         .status
         .success());

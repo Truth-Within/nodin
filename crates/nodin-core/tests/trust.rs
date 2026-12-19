@@ -210,7 +210,13 @@ fn migration_8_keeps_plugins_as_local_unsigned_with_a_backup() {
     // Turn the database back into schema 7, as the previous release left it.
     let db = rusqlite::Connection::open(state.path().join("nodin-rust.sqlite")).unwrap();
     db.execute_batch(
-        "DELETE FROM migrations WHERE version=8;
+        "DELETE FROM migrations WHERE version>=8;
+         DROP TABLE run_snapshots; DROP TABLE node_runs; DROP TABLE blobs; DROP TABLE run_events;
+         DROP TABLE jobs; DROP TABLE wakeups;
+         DROP INDEX runs_by_created; DROP INDEX runs_by_status; DROP INDEX runs_by_workflow;
+         ALTER TABLE runs DROP COLUMN format; ALTER TABLE runs DROP COLUMN finished;
+         ALTER TABLE runs DROP COLUMN trace_id; ALTER TABLE runs DROP COLUMN pinned;
+         CREATE TABLE schedules(id TEXT PRIMARY KEY,interval REAL,next REAL);
          ALTER TABLE plugins DROP COLUMN signer;
          ALTER TABLE plugins DROP COLUMN signature;
          DROP TABLE plugin_trust; DROP TABLE plugin_revocations;",

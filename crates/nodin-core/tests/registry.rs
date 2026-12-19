@@ -109,7 +109,7 @@ async fn runs_recorded_before_the_registry_resume_as_version_one() {
     let mut record = e.run_record(id).unwrap();
     record.as_object_mut().unwrap().remove("nodeTypes");
     db.execute(
-        "UPDATE runs SET body=? WHERE id=?",
+        "UPDATE runs SET body=?, format=1 WHERE id=?",
         rusqlite::params![record.to_string(), id],
     )
     .unwrap();
@@ -266,7 +266,7 @@ async fn runs_pinned_to_a_newer_expression_language_or_unknown_type_do_not_conti
         let mut record = e.run_record(id).unwrap();
         record[field] = value;
         db.execute(
-            "UPDATE runs SET body=? WHERE id=?",
+            "UPDATE runs SET body=?, format=1 WHERE id=?",
             rusqlite::params![record.to_string(), id],
         )
         .unwrap();
