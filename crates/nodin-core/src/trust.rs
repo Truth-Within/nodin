@@ -51,7 +51,9 @@ fn verifying_key(hex_key: &str) -> Result<VerifyingKey> {
 /// A new publisher key pair (for `n3n plugins keygen`). The secret stays in
 /// the returned value only; callers write it to a protected file.
 pub fn generate_key() -> Value {
-    let key = SigningKey::generate(&mut rand_core::OsRng);
+    let mut seed = zeroize::Zeroizing::new([0u8; 32]);
+    getrandom::fill(seed.as_mut()).expect("operating-system random number generator");
+    let key = SigningKey::from_bytes(&seed);
     let public = key.verifying_key();
     json!({
         "algorithm": "ed25519",
