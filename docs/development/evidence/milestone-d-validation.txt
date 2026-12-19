@@ -1,0 +1,77 @@
+Milestone D local validation
+Commit validated: 0c8f3f811d359c7739e8c2055d59f1ad43cf890a (branch feature/d-expressions, base 958ed3e = PR #12 head)
+Date: 2026-12-19T10:38Z  Host: Ubuntu 24.04.5 LTS x86_64
+Toolchain: rustc 1.97.0 (2d8144b78 2026-07-07); cargo 1.97.0 (c980f4866 2026-06-30); node v22.23.5; npm 10.9.9
+Hosted CI: NOT RUN. GitHub refuses every job on this account (billing / spending limit), so nothing below is hosted evidence.
+
+== cargo fmt --check
+ok
+== cargo clippy -p nodin-core -p n3n --all-targets --locked -D warnings
+ok (no warnings)
+== cargo clippy -p nodin-desktop --locked -D warnings
+ok (no warnings)
+== cargo test -p nodin-core -p n3n --locked
+ src/main.rs (target/debug/deps/n3n-db7c8e64bd5d220a)	test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+ tests/cli.rs (target/debug/deps/cli-2775598d740d1a99)	test result: ok. 15 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; 
+ src/lib.rs (target/debug/deps/nodin_core-3e9748f3e8dd765e)	test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+ tests/cancellation.rs (target/debug/deps/cancellation-79b1e7f80a6cc615)	test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+ tests/control_flow.rs (target/debug/deps/control_flow-1956565d4cd69ab0)	test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+ tests/credentials.rs (target/debug/deps/credentials-2fe20fac8aa8c100)	test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; 
+ tests/engine.rs (target/debug/deps/engine-cd008caebf1246c6)	test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+ tests/examples.rs (target/debug/deps/examples-c551c319e5536d0f)	test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+ tests/expressions.rs (target/debug/deps/expressions-48f1f530b217f976)	test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+ tests/filesystem.rs (target/debug/deps/filesystem-4d3b8d0f73aeadc2)	test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+ tests/golden_outputs.rs (target/debug/deps/golden_outputs-07928cac0ab19543)	test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+ tests/grants.rs (target/debug/deps/grants-d8e473ee8946a167)	test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+ tests/http.rs (target/debug/deps/http-f3cf557d2ef64bfb)	test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+ tests/plugins.rs (target/debug/deps/plugins-5db5a0064b32bd4c)	test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+ tests/portable.rs (target/debug/deps/portable-df4e6736438c9f14)	test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+ tests/recovery.rs (target/debug/deps/recovery-a3d0d05ae9d323ab)	test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+ tests/registry.rs (target/debug/deps/registry-918a59d496d873b4)	test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+ tests/trust.rs (target/debug/deps/trust-53dcf2ab2b07c696)	test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+ tests/waits.rs (target/debug/deps/waits-2fb78bc23fcfa28a)	test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+ tests/workflows.rs (target/debug/deps/workflows-e9dee097cc594089)	test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 	
+Total: 111 passed, 0 failed, 2 ignored (the opt-in keystore tests below).
+Includes: migration and version-gate tests (workflows.rs, grants.rs), compatibility (golden_outputs.rs vs main 0560abd; examples.rs vs 958ed3e; registry.rs pins),
+  expression security and 3 x 10,000-case property tests (expressions.rs), crash/interruption recovery (recovery.rs; control_flow.rs loop resume after reopening the engine; waits.rs restart).
+
+== opt-in keystore tests (cargo test -- --ignored, Secret Service via gnome-keyring under dbus/xvfb)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; 
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; 
+
+== npx prettier --check apps/nodin/src
+All matched files use Prettier code style!
+== tsc + vite build (npm run ui:build)
+✓ built
+== npm run test:ui
+# tests 13
+# pass 13
+# fail 0
+== npm audit
+found 0 vulnerabilities
+== cargo audit
+      1 Crate:     zbus_names
+      1 Crate:     zvariant
+      1 Crate:     zvariant_derive
+      1 warning: 3 allowed warnings found
+warning: 3 allowed warnings found
+== cargo deny check bans licenses sources
+bans ok, licenses ok, sources ok
+== scripts/check_pins.py
+Dependency pin check passed: 104 npm packages, Cargo.lock sources, workflow actions.
+
+== desktop smoke (release-protocol build under xvfb, scripts/smoke_desktop.py)
+passed: True | checks: 38 | report: evidence/desktop-smoke-d.json
+New D checks:
+ - new workflows default to expression language 2; every node shows an error output, a switch one output per case (renaming a case renames its output) and a loop each-item/done outputs
+ - the condition builder, switch, loop and node timeout forms persist their parameters and case/error connections
+ - the expression preview evaluates in the Rust engine and refuses functions outside the pure library
+ - a loop, sub-workflow, switch, variable, handled error port, merge and an IF with operators and a nested or-group run from the editor
+ - a durable event wait is resumed with a payload from the execution inspector; the stored record never holds the wait token
+
+== Still requires hosted CI (blocked by GitHub billing)
+ - the whole suite above on Ubuntu, Windows, macOS Intel and Apple Silicon (validate.yml)
+ - desktop smoke on Linux, Windows and macOS
+ - cargo audit / cargo deny / pin check jobs (security-audit.yml) and SBOM artifacts
+ - LF-1 and LF-5 count as verified only after these run green on the PR head
