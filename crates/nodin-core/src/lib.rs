@@ -28,12 +28,16 @@ pub const TYPES: &[&str] = &[
     "http.request",
 ];
 mod credentials;
+mod doctor;
 mod filesystem;
+mod grants;
 mod http;
 mod plugins;
 mod recovery;
+mod schema;
 mod workflows;
 pub use plugins::Plugin;
+pub use schema::SCHEMA_VERSION;
 pub type SecretString = zeroize::Zeroizing<String>;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Node {
@@ -174,47 +178,35 @@ pub fn validate(w: &Workflow) -> Result<Vec<String>> {
 pub struct Engine {
     db: Arc<Mutex<Connection>>,
     pub root: PathBuf,
+    /// Recorded as the actor of audit events and as `created_by` of grants.
+    actor: Arc<str>,
 }
 impl Engine {
+    /// Open (creating or migrating) the state database under `root`.
+    ///
+    /// Refuses a database with a newer schema than [`SCHEMA_VERSION`] without
+    /// changing it, and backs an existing database up before migrating it.
     pub fn open(root: impl AsRef<Path>) -> Result<Self> {
         std::fs::create_dir_all(root.as_ref())?;
         // Separate database until an explicit, verified prototype migration exists.
-        let db = Connection::open(root.as_ref().join("nodin-rust.sqlite"))?;
-        db.busy_timeout(Duration::from_secs(5))?;
-        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
-          CREATE TABLE IF NOT EXISTS migrations(version INTEGER PRIMARY KEY);
-          INSERT OR IGNORE INTO migrations VALUES(1);
-          CREATE TABLE IF NOT EXISTS workflows(id TEXT PRIMARY KEY,body TEXT NOT NULL,version INTEGER NOT NULL);
-          CREATE TABLE IF NOT EXISTS versions(id TEXT,version INTEGER,body TEXT,PRIMARY KEY(id,version));
-          CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,workflow_id TEXT,status TEXT,body TEXT,created REAL);
-          CREATE TABLE IF NOT EXISTS schedules(id TEXT PRIMARY KEY,interval REAL,next REAL);
-          CREATE TABLE IF NOT EXISTS plugins(id TEXT PRIMARY KEY,body TEXT);
-          CREATE TABLE IF NOT EXISTS service_control(id INTEGER PRIMARY KEY,stop INTEGER NOT NULL);
-          INSERT OR IGNORE INTO migrations VALUES(2);
-          CREATE TABLE IF NOT EXISTS cancellations(id TEXT PRIMARY KEY,requested REAL NOT NULL);
-          INSERT OR IGNORE INTO migrations VALUES(3);
-          CREATE TABLE IF NOT EXISTS file_grants(id TEXT PRIMARY KEY,workflow TEXT NOT NULL,root TEXT NOT NULL,writable INTEGER NOT NULL);
-          INSERT OR IGNORE INTO migrations VALUES(4);
-          CREATE TABLE IF NOT EXISTS http_grants(id TEXT PRIMARY KEY,workflow TEXT NOT NULL,origin TEXT NOT NULL,methods TEXT NOT NULL);
-          INSERT OR IGNORE INTO migrations VALUES(5);
-          CREATE TABLE IF NOT EXISTS local_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
-          CREATE TABLE IF NOT EXISTS credentials(id TEXT PRIMARY KEY,store_key TEXT NOT NULL UNIQUE);
-          CREATE TABLE IF NOT EXISTS credential_grants(workflow TEXT NOT NULL,credential TEXT NOT NULL,definition TEXT NOT NULL,PRIMARY KEY(workflow,credential));
-          INSERT OR IGNORE INTO migrations VALUES(6);")?;
-        db.execute(
-            "INSERT OR IGNORE INTO local_settings VALUES('credential_profile',?)",
-            [uuid::Uuid::new_v4().to_string()],
-        )?;
+        let db = schema::open_database(root.as_ref())?;
         Ok(Self {
             db: Arc::new(Mutex::new(db)),
             root: root.as_ref().to_owned(),
+            actor: Arc::from("engine"),
         })
     }
+    /// Name the client (for example `desktop` or `cli`) recorded in audit events.
+    pub fn with_actor(mut self, actor: &str) -> Self {
+        self.actor = Arc::from(actor);
+        self
+    }
     pub fn save(&self, w: &Workflow) -> Result<Value> {
-        self.validate_workflow(w)?;
+        let expanded = self.expand_plugins(w)?;
+        validate(&expanded)?;
         let body = serde_json::to_string(w)?;
         let mut db = self.db.lock().unwrap();
-        let tx = db.transaction()?;
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let v: i64 = tx.query_row(
             "SELECT COALESCE(MAX(version),0)+1 FROM versions WHERE id=?",
             [&w.id],
@@ -225,6 +217,8 @@ impl Engine {
             params![w.id, body, v],
         )?;
         tx.execute("INSERT INTO versions VALUES(?,?,?)", params![w.id, v, body])?;
+        // Grants follow capability uses, not the exact definition (ADR-005).
+        grants::reconcile(&tx, &self.actor, &expanded)?;
         tx.commit()?;
         Ok(json!({"id":w.id,"version":v}))
     }

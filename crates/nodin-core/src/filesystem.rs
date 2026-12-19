@@ -8,52 +8,29 @@ use std::io::{Read, Write};
 const LIMIT: usize = 1024 * 1024;
 
 impl Engine {
-    pub fn grant_files(&self, id: &str, root: &Path, writable: bool) -> Result<Value> {
-        let workflow = self.expand_plugins(&self.workflow(id)?)?;
-        validate(&workflow)?;
-        let root = root.canonicalize().context("Grant root must exist")?;
-        let _directory = Dir::open_ambient_dir(&root, ambient_authority())
-            .context("Grant root must be an accessible directory")?;
-        let root = root.to_str().context("Grant root must be UTF-8")?;
-        self.db.lock().unwrap().execute(
-            "INSERT OR REPLACE INTO file_grants VALUES(?,?,?,?)",
-            params![id, serde_json::to_string(&workflow)?, root, writable],
-        )?;
-        Ok(json!({"workflow":id,"root":root,"writable":writable,"boundToDefinition":true}))
-    }
-    pub fn revoke_files(&self, id: &str) -> Result<Value> {
-        let count = self
-            .db
-            .lock()
-            .unwrap()
-            .execute("DELETE FROM file_grants WHERE id=?", [id])?;
-        Ok(json!({"workflow":id,"revoked":count>0}))
-    }
-    pub fn file_grants(&self) -> Result<Vec<Value>> {
-        let db = self.db.lock().unwrap();
-        let mut query = db.prepare("SELECT id,root,writable FROM file_grants ORDER BY id")?;
-        let rows = query.query_map([], |r| Ok(json!({"workflow":r.get::<_,String>(0)?,"root":r.get::<_,String>(1)?,"writable":r.get::<_,bool>(2)?})))?;
-        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
-    }
     pub(crate) async fn execute_file(
         &self,
         workflow: &Workflow,
         node: &Node,
         env: &Value,
     ) -> Result<Value> {
-        let (definition, root, writable): (String, String, bool) = self
-            .db
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT workflow,root,writable FROM file_grants WHERE id=?",
-                [&workflow.id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .context("Filesystem access denied: grant a folder explicitly")?;
-        if definition != serde_json::to_string(workflow)? {
-            bail!("Filesystem grant is stale: review and grant the changed workflow again")
-        }
+        let alias = grants::node_folder(node);
+        let grant = self
+            .usable_grant(workflow, "fs", alias, "Filesystem")?
+            .with_context(|| {
+                if alias == grants::DEFAULT_ALIAS {
+                    "Filesystem access denied: grant a folder explicitly".to_owned()
+                } else {
+                    format!(
+                        "Filesystem access denied: no folder is granted under the alias '{alias}'"
+                    )
+                }
+            })?;
+        let root = grant.scope["root"]
+            .as_str()
+            .context("Invalid folder grant scope")?
+            .to_owned();
+        let writable = grant.capability == "fs.write";
         let kind = node.kind.clone();
         if !writable && ["file.create", "file.mkdir"].contains(&kind.as_str()) {
             bail!("Filesystem grant is read-only")

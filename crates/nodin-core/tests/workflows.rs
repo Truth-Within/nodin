@@ -73,22 +73,19 @@ async fn delete_removes_definition_versions_schedule_and_grants_but_keeps_histor
         count(p, "SELECT COUNT(*) FROM schedules WHERE id=?", "doomed"),
         0
     );
-    assert_eq!(
-        count(p, "SELECT COUNT(*) FROM file_grants WHERE id=?", "doomed"),
-        0
-    );
-    assert_eq!(
-        count(p, "SELECT COUNT(*) FROM http_grants WHERE id=?", "doomed"),
-        0
-    );
+    // Capability grants of every family are gone (schema 7 stores them in `grants`).
     assert_eq!(
         count(
             p,
-            "SELECT COUNT(*) FROM credential_grants WHERE workflow=?",
+            "SELECT COUNT(*) FROM grants WHERE workflow_id=?",
             "doomed"
         ),
         0
     );
+    // The deletion is recorded in the append-only audit log.
+    let events = engine.audit_events(Some("doomed"), 50).unwrap();
+    assert_eq!(events[0]["action"], "workflow.deleted");
+    assert_eq!(events[0]["detail"]["grantsRevoked"], 3);
     // Unrelated workflows, grants and the credential itself are untouched.
     assert_eq!(engine.list().unwrap().len(), 1);
     assert_eq!(engine.credential_grants().unwrap().len(), 1);

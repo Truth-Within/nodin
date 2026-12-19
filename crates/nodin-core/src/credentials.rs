@@ -1,7 +1,7 @@
 use super::*;
 use zeroize::Zeroizing;
 
-fn valid_id(id: &str) -> Result<()> {
+pub(crate) fn valid_id(id: &str) -> Result<()> {
     if id.is_empty()
         || id.len() > 80
         || !id
@@ -73,7 +73,8 @@ impl Engine {
             item.set_password(&secret).map_err(store_error)?;
             let persisted = (|| -> Result<()> {
                 tx.execute("INSERT OR REPLACE INTO credentials VALUES(?,?)",params![id,key])?;
-                tx.execute("DELETE FROM credential_grants WHERE credential=?", [&id])?;
+                let revoked = tx.execute("DELETE FROM grants WHERE family='credential' AND alias=?", [&id])?;
+                grants::audit(&tx, &engine.actor, if existing.is_some() {"credential.replaced"} else {"credential.created"}, None, Some(&id), json!({"grantsRevoked": revoked}))?;
                 tx.commit()?;
                 Ok(())
             })();
@@ -102,52 +103,23 @@ impl Engine {
                 Ok(()) | Err(keyring::Error::NoEntry) => (),
                 Err(e) => return Err(store_error(e)),
             }
-            tx.execute("DELETE FROM credential_grants WHERE credential=?", [&id])?;
+            let revoked = tx.execute(
+                "DELETE FROM grants WHERE family='credential' AND alias=?",
+                [&id],
+            )?;
             tx.execute("DELETE FROM credentials WHERE id=?", [&id])?;
+            grants::audit(
+                &tx,
+                &engine.actor,
+                "credential.deleted",
+                None,
+                Some(&id),
+                json!({"grantsRevoked": revoked}),
+            )?;
             tx.commit()?;
             Ok(json!({"id":id,"deleted":true}))
         })
         .await?
-    }
-    pub fn grant_credential(&self, workflow: &str, credential: &str) -> Result<Value> {
-        valid_id(credential)?;
-        let w = self.expand_plugins(&self.workflow(workflow)?)?;
-        validate(&w)?;
-        let mut db = self.db.lock().unwrap();
-        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let exists: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM credentials WHERE id=?",
-            [credential],
-            |r| r.get(0),
-        )?;
-        if exists != 1 {
-            bail!("Credential not found")
-        }
-        tx.execute(
-            "INSERT OR REPLACE INTO credential_grants VALUES(?,?,?)",
-            params![workflow, credential, serde_json::to_string(&w)?],
-        )?;
-        tx.commit()?;
-        Ok(json!({"workflow":workflow,"credential":credential,"granted":true}))
-    }
-    pub fn revoke_credential(&self, workflow: &str, credential: &str) -> Result<Value> {
-        self.db.lock().unwrap().execute(
-            "DELETE FROM credential_grants WHERE workflow=? AND credential=?",
-            params![workflow, credential],
-        )?;
-        Ok(json!({"workflow":workflow,"credential":credential,"revoked":true}))
-    }
-    pub fn credential_grants(&self) -> Result<Vec<Value>> {
-        let db = self.db.lock().unwrap();
-        let mut q = db.prepare(
-            "SELECT workflow,credential FROM credential_grants ORDER BY workflow,credential",
-        )?;
-        let rows = q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
-        rows.map(|row| {
-            let (workflow, credential) = row?;
-            Ok(json!({"workflow":workflow,"credential":credential}))
-        })
-        .collect()
     }
     pub(crate) async fn credential_for(
         &self,
@@ -158,12 +130,23 @@ impl Engine {
         let engine = self.clone();
         let id = id.to_owned();
         let workflow = workflow.clone();
+        engine
+            .usable_grant(&workflow, "credential", &id, "Credential")?
+            .context(
+                "Credential access denied; grant this credential to the saved workflow explicitly",
+            )?;
         tokio::task::spawn_blocking(move || {
             let db = engine.db.lock().unwrap();
-            let (definition,key): (String,String) = db.query_row("SELECT g.definition,c.store_key FROM credential_grants g JOIN credentials c ON c.id=g.credential WHERE g.workflow=? AND g.credential=?", params![workflow.id,id], |r| Ok((r.get(0)?,r.get(1)?))).context("Credential access denied; grant this credential to the saved workflow explicitly")?;
-            if definition != serde_json::to_string(&workflow)? { bail!("Credential grant is stale; review the changed workflow") }
-            Ok(Zeroizing::new(entry(&db,&key)?.get_password().map_err(store_error)?))
-        }).await?
+            let key: String = db
+                .query_row("SELECT store_key FROM credentials WHERE id=?", [&id], |r| {
+                    r.get(0)
+                })
+                .context("Credential access denied; the credential no longer exists")?;
+            Ok(Zeroizing::new(
+                entry(&db, &key)?.get_password().map_err(store_error)?,
+            ))
+        })
+        .await?
     }
 }
 use rusqlite::OptionalExtension;
