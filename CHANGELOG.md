@@ -6,6 +6,7 @@ All versions are development previews. Nothing here is a stable or signed releas
 
 ### Security
 - Signed plugin packages (schema 8, ADR-015): schema-2 manifests install only from ed25519-signed packages whose key is in the local trust store; `n3n plugins keygen|sign|revoke|unrevoke|revocations` and `n3n trust list|add|remove|revoke|unrevoke`. Revoked or untrusted plugins are blocked at install, in the catalogue, and before run, approval and resume change any state.
+- Unsigned plugin manifests are a development mode (DE-3): `n3n plugins install` needs `--allow-unsigned` and the desktop asks for native confirmation. Already-installed unsigned plugins keep working.
 - Scoped desktop IPC (ADR-006 complete): the generic `engine_call` command is removed; the webview calls one named command per operation, and plugin removal now needs native confirmation.
 - Supply-chain controls (ADR-023): `cargo deny` (crate sources, licence allowlist, wildcards), `scripts/check_pins.py` (exact npm pins, registry-only lockfile with integrity hashes, crates.io-only Cargo.lock, published actions) and per-target CycloneDX SBOM artifacts. See docs/development/supply-chain.md.
 - RUSTSEC-2026-0620 (curve25519-dalek 4.1.3) avoided by building plugin signing on ed25519-dalek 3 / curve25519-dalek 5.1; it never reached a release.
@@ -19,6 +20,7 @@ All versions are development previews. Nothing here is a stable or signed releas
 
 ### Added
 - Node registry (ADR-001): descriptors with capabilities, ports, parameter and output schemas, and handlers replace the hard-coded type list. Types are versioned (`kind@version`, unversioned means `@1`) and runs pin the version of every node. Parameter schemas are enforced on save. `n3n nodes list|describe` (docs/workflow-engine/node-registry.md).
+- Runs pin the expression-language version next to node-type pins and refuse to continue when it is newer than the engine supports (DE-2). A golden test proves all 13 built-in types give the same outputs as the pre-registry engine (DE-1). `n3n nodes docs` generates the committed node reference.
 - Portable workflow export format v1 (ADR-017) with required node types and plugins and credential aliases; imports refuse newer formats and missing plugins and never grant access (docs/workflow-engine/portable-format.md).
 - Desktop forms generated from node parameter schemas; plugin trust labels; the desktop smoke suite has 33 checks.
 - WASM runtime decision record from a measured wasmtime spike (docs/architecture/wasm-runtime-spike.md).

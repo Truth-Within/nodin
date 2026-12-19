@@ -85,11 +85,11 @@ fn unsigned_manifests_are_local_and_schema_two_needs_a_signature() {
     let state = tempfile::tempdir().unwrap();
     let e = Engine::open(state.path()).unwrap();
     assert!(e
-        .install_plugin(&manifest(2), false)
+        .install_unsigned_plugin(&manifest(2), false)
         .unwrap_err()
         .to_string()
         .contains("signed package"));
-    let installed = e.install_plugin(&manifest(1), false).unwrap();
+    let installed = e.install_unsigned_plugin(&manifest(1), false).unwrap();
     assert_eq!(installed["trust"], "local-unsigned");
     assert_eq!(
         e.node_type("plugin.greet").unwrap()["plugin"]["trust"],
@@ -104,7 +104,7 @@ fn unsigned_manifests_are_local_and_schema_two_needs_a_signature() {
 async fn revoking_a_plugin_blocks_runs_resume_and_reinstall() {
     let state = tempfile::tempdir().unwrap();
     let e = Engine::open(state.path()).unwrap();
-    e.install_plugin(&manifest(1), false).unwrap();
+    e.install_unsigned_plugin(&manifest(1), false).unwrap();
     let w: Workflow = serde_json::from_value(json!({"schemaVersion":1,"id":"w","name":"W",
         "nodes":[{"id":"gate","type":"flow.approval"},{"id":"g","type":"plugin.greet"}],
         "connections":[{"from":"gate","to":"g"}]}))
@@ -136,13 +136,13 @@ async fn revoking_a_plugin_blocks_runs_resume_and_reinstall() {
     assert_eq!(e.plugins().unwrap()[0]["trust"], "revoked");
     e.remove_plugin("greet").unwrap();
     assert!(e
-        .install_plugin(&manifest(1), false)
+        .install_unsigned_plugin(&manifest(1), false)
         .unwrap_err()
         .to_string()
         .contains("revoked"));
 
     e.unrevoke("plugin", "greet").unwrap();
-    e.install_plugin(&manifest(1), false).unwrap();
+    e.install_unsigned_plugin(&manifest(1), false).unwrap();
     assert_eq!(
         e.run("w", Value::Null).await.unwrap()["status"],
         "waiting_approval"
@@ -205,7 +205,7 @@ fn migration_8_keeps_plugins_as_local_unsigned_with_a_backup() {
     let state = tempfile::tempdir().unwrap();
     {
         let e = Engine::open(state.path()).unwrap();
-        e.install_plugin(&manifest(1), false).unwrap();
+        e.install_unsigned_plugin(&manifest(1), false).unwrap();
     }
     // Turn the database back into schema 7, as the previous release left it.
     let db = rusqlite::Connection::open(state.path().join("nodin-rust.sqlite")).unwrap();

@@ -25,7 +25,8 @@ Built-in types (13): `trigger.manual`, `data.identity`, `data.set`, `data.map`, 
 ## Versions and pinning
 
 - A workflow may name a type with or without a version. `data.set` resolves to `data.set@1`, exactly as before the registry existed, so saved workflows do not change.
-- Each new run records `nodeTypes: {nodeId: "type@version"}`. Resume and approval execute the pinned version, even after a newer version is added.
+- Each new run records `nodeTypes: {nodeId: "type@version"}` and `expressionLanguage` (currently 1). Resume and approval execute the pinned version, even after a newer version is added.
+- A run whose pins this engine cannot honour (a newer expression-language version, or a pinned type that is not registered) is refused before approval or resume change any state, and stays `waiting_approval` or failed for a newer release to continue.
 - Older run records without `nodeTypes` resume with version 1, the only version that existed when they were written.
 - An unknown type or version fails validation with `Unsupported node type: …`.
 
@@ -53,11 +54,18 @@ Supported keywords:
 
 A string containing an expression (`{{ … }}`) satisfies any schema, because it is only resolved at run time. The resolved values are then checked by the node itself.
 
+## Identical outputs
+
+`tests/golden_outputs.rs` runs all 13 built-in types: data, branching (both ports), delay, failure, approval before and after, files through a folder grant, and HTTP through an origin grant. It compares status, output and error for every node with `tests/fixtures/node-outputs.json`. That fixture was recorded by running the same test file against the pre-registry engine (main at `0560abd`).
+
 ## Inspecting the registry
 
 ```sh
 n3n nodes list                 # type ids, titles, categories, ports, capabilities
 n3n nodes describe http.request@1   # full descriptor including parameter and output schemas
+n3n nodes docs                 # Markdown reference generated from the descriptors
 ```
+
+The generated reference is committed as [node-reference.md](node-reference.md). `tests/registry.rs` fails if it is stale.
 
 The desktop loads the same catalogue (`node_catalog`). Types without a hand-written form get a form generated from their parameter schema.

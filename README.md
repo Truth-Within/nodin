@@ -38,6 +38,7 @@ n3n runs cancel RUN_ID
 n3n plugins list
 n3n nodes list
 n3n nodes describe http.request
+n3n nodes docs
 n3n trust list
 ```
 

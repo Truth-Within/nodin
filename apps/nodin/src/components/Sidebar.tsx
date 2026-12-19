@@ -84,10 +84,14 @@ export function Sidebar(props: Props) {
         <button
           onClick={async () => {
             try {
-              await rpc("plugin_install", {
-                manifest: JSON.parse(manifest),
-                replace: replacePlugin,
-              });
+              const result = await confirmed.installPlugin(
+                JSON.parse(manifest),
+                replacePlugin,
+              );
+              if (isCancelled(result)) {
+                props.notify("Unsigned integration not installed");
+                return;
+              }
               await props.refresh();
               props.notify("Integration installed");
             } catch (e) {

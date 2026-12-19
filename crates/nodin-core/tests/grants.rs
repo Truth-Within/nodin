@@ -225,7 +225,7 @@ async fn audit_log_is_append_only() {
         "base":"data.set","parameters":{"value":1}
     }))
     .unwrap();
-    e.install_plugin(&plugin, false).unwrap();
+    e.install_unsigned_plugin(&plugin, false).unwrap();
     e.remove_plugin("audited").unwrap();
     e.delete_workflow("w").unwrap();
     let actions: Vec<_> = e

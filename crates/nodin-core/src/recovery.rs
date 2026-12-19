@@ -33,6 +33,7 @@ impl Engine {
             .context("Execution has no resumable snapshot")?;
         validate(&w)?;
         trust::ensure_usable(&self.db.lock().unwrap(), &w)?;
+        registry::check_pins(&r)?;
         // Keep prior attempt evidence before unfinished nodes are retried.
         let previous_nodes = r["nodes"]
             .as_object()

@@ -127,12 +127,30 @@ fn native_plugin_cli_lifecycle() {
     assert!(call(vec!["plugins", "validate", plugin.to_str().unwrap()])
         .status
         .success());
-    assert!(call(vec!["plugins", "install", plugin.to_str().unwrap()])
-        .status
-        .success());
-    assert!(!call(vec!["plugins", "install", plugin.to_str().unwrap()])
-        .status
-        .success());
+    // DE-3: an unsigned manifest is refused unless trusted explicitly.
+    let refused = call(vec!["plugins", "install", plugin.to_str().unwrap()]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("--allow-unsigned"));
+    assert!(!call(vec!["plugins", "list"])
+        .stdout
+        .windows(8)
+        .any(|w| w == b"\"sample\""));
+    assert!(call(vec![
+        "plugins",
+        "install",
+        plugin.to_str().unwrap(),
+        "--allow-unsigned"
+    ])
+    .status
+    .success());
+    assert!(!call(vec![
+        "plugins",
+        "install",
+        plugin.to_str().unwrap(),
+        "--allow-unsigned"
+    ])
+    .status
+    .success());
     assert!(call(vec!["workflow", "import", workflow.to_str().unwrap()])
         .status
         .success());

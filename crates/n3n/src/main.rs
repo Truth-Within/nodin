@@ -95,6 +95,8 @@ enum NodeAction {
     /// Describe one node type (`kind`, `kind@version` or `plugin.<id>`),
     /// including its parameter and output schemas.
     Describe { kind: String },
+    /// Print the generated Markdown reference for the built-in node types.
+    Docs,
 }
 #[derive(Subcommand)]
 enum CredentialAction {
@@ -199,12 +201,15 @@ enum ListAction {
 enum PluginAction {
     /// Installed plugins with their trust state.
     List,
-    /// Install a signed package (from a trusted key) or an unsigned schema-1
-    /// manifest ("local unsigned data-only").
+    /// Install a signed package (from a trusted key) or, with
+    /// --allow-unsigned, an unsigned schema-1 manifest ("local unsigned data-only").
     Install {
         path: PathBuf,
         #[arg(long)]
         replace: bool,
+        /// Development mode: explicitly trust an unsigned schema-1 manifest.
+        #[arg(long)]
+        allow_unsigned: bool,
     },
     Remove {
         id: String,
@@ -438,16 +443,29 @@ async fn run() -> Result<()> {
                 })
                 .collect::<Vec<_>>()),
             NodeAction::Describe { kind } => engine.node_type(&kind)?,
+            NodeAction::Docs => {
+                print!("{}", nodin_core::registry::reference_markdown());
+                return Ok(());
+            }
         },
         Action::Plugins { command } => match command {
             PluginAction::List => json!(engine.plugins()?),
             PluginAction::Remove { id } => engine.remove_plugin(&id)?,
-            PluginAction::Install { path, replace } => {
+            PluginAction::Install {
+                path,
+                replace,
+                allow_unsigned,
+            } => {
                 let value = read_json_limited(&path)?;
                 if value.get("format").is_some() {
                     engine.install_package(&value, replace)?
+                } else if allow_unsigned {
+                    engine.install_unsigned_plugin(&serde_json::from_value(value)?, replace)?
                 } else {
-                    engine.install_plugin(&serde_json::from_value(value)?, replace)?
+                    bail!(
+                        "{} is an unsigned manifest. Install a signed package, or pass --allow-unsigned to trust it explicitly (development mode)",
+                        path.display()
+                    )
                 }
             }
             PluginAction::Keygen { out } => {

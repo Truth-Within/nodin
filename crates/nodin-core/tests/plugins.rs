@@ -11,12 +11,12 @@ async fn plugin_lifecycle_and_approval_snapshot() {
     let dir = tempfile::tempdir().unwrap();
     let e = Engine::open(dir.path()).unwrap();
     assert!(e.save(&workflow()).is_err());
-    e.install_plugin(&plugin(42), false).unwrap();
-    assert!(e.install_plugin(&plugin(99), false).is_err());
+    e.install_unsigned_plugin(&plugin(42), false).unwrap();
+    assert!(e.install_unsigned_plugin(&plugin(99), false).is_err());
     e.save(&workflow()).unwrap();
     let waiting = e.run("plugins", Value::Null).await.unwrap();
     assert_eq!(waiting["status"], "waiting_approval");
-    e.install_plugin(&plugin(99), true).unwrap();
+    e.install_unsigned_plugin(&plugin(99), true).unwrap();
     let resumed = e.approve(waiting["id"].as_str().unwrap()).await.unwrap();
     assert_eq!(resumed["nodes"]["answer"]["output"], 42);
     assert_eq!(
@@ -68,7 +68,7 @@ fn rejects_privileged_recursive_and_malformed_plugins() {
 async fn parameters_override_defaults_and_catalog_persists() {
     let dir = tempfile::tempdir().unwrap();
     let e = Engine::open(dir.path()).unwrap();
-    e.install_plugin(&plugin(42), false).unwrap();
+    e.install_unsigned_plugin(&plugin(42), false).unwrap();
     let reopened = Engine::open(dir.path()).unwrap();
     assert!(reopened
         .integrations()

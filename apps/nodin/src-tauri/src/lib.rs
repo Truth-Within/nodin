@@ -241,17 +241,29 @@ fn node_catalog(engine: tauri::State<'_, Engine>) -> Res {
 fn plugins_list(engine: tauri::State<'_, Engine>) -> Res {
     ok(engine.plugins())
 }
-/// Installs an unsigned data-only manifest (schema 1) or a signed package
-/// from a trusted key. Plugins are data only and gain no capabilities.
+/// Installs a signed package from a trusted key, or an unsigned data-only
+/// manifest (schema 1) after native confirmation (DE-3 development mode).
+/// Plugins are data only and gain no capabilities.
 #[tauri::command]
-fn plugin_install(engine: tauri::State<'_, Engine>, manifest: Value, replace: bool) -> Res {
+async fn plugin_install(
+    app: tauri::AppHandle,
+    engine: tauri::State<'_, Engine>,
+    manifest: Value,
+    replace: bool,
+) -> Res {
     if manifest.get("format").is_some() {
         return ok(engine.install_package(&manifest, replace));
     }
-    match serde_json::from_value::<nodin_core::Plugin>(manifest) {
-        Ok(plugin) => ok(engine.install_plugin(&plugin, replace)),
-        Err(e) => Err(e.to_string()),
+    let plugin: nodin_core::Plugin = serde_json::from_value(manifest).map_err(|e| e.to_string())?;
+    plugin.validate().map_err(|e| e.to_string())?;
+    let body = format!(
+        "Install the unsigned plugin \u{201c}{}\u{201d} ({} {})?\n\nIt has no publisher signature, so nodin cannot tell who wrote it or whether it was changed. Only install manifests you wrote or reviewed yourself. Unsigned plugins are data-only and gain no access.",
+        plugin.name, plugin.id, plugin.version
+    );
+    if !confirm(&app, "Install unsigned plugin", &body, "Install unsigned") {
+        return Ok(cancelled());
     }
+    ok(engine.install_unsigned_plugin(&plugin, replace))
 }
 
 /// Grant a folder chosen in the native folder picker, after native confirmation.

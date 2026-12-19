@@ -4,16 +4,18 @@ The Rust engine accepts JSON manifests matching `sdk/plugin.schema.json`. A mani
 
 ```sh
 n3n plugins validate examples/hello-plugin.json
-n3n plugins install examples/hello-plugin.json
+n3n plugins install examples/hello-plugin.json --allow-unsigned
 n3n plugins list
 n3n integrations list
-n3n plugins install examples/hello-plugin.json --replace
+n3n plugins install examples/hello-plugin.json --allow-unsigned --replace
 n3n plugins remove greeting
 ```
 
 The installed node type is `plugin.greeting`. In the desktop, expand **Manage integrations**, paste the manifest, and choose **Install integration**. Existing ids require the explicit replacement checkbox. Installed nodes appear in the searchable library after installation or Refresh. CLI and desktop share the registry through the same state directory.
 
 ## Contract and security
+
+Unsigned schema-1 manifests are a development mode (DE-3). The CLI installs one only with `--allow-unsigned`, and the desktop only after a native confirmation that names the plugin; declining installs nothing. Plugins installed before this rule keep working, labelled `local-unsigned`.
 
 Required fields: schemaVersion (1, or 2 with a `publisher` of 1–120 characters), id (1–80 ASCII letters, digits, underscore or hyphen), name, version, and base. Optional description, parameters object and permissions array. Unknown fields are rejected. Supported bases are `data.set`, `data.identity` and `data.map`. Permissions must be empty. The core rejects privileged bases, recursive plugin aliases and manifests larger than 256 KiB. CLI file reads are bounded before parsing. The interface does not offer arbitrary script execution.
 

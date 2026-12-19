@@ -68,6 +68,10 @@ async fn versioned_types_execute_and_runs_pin_type_versions() {
     assert_eq!(run["nodes"]["b"]["output"]["condition"], true);
     assert_eq!(run["nodeTypes"], json!({"a":"data.set@1","b":"logic.if@1"}));
     assert_eq!(
+        run["expressionLanguage"],
+        nodin_core::registry::EXPRESSION_LANGUAGE
+    );
+    assert_eq!(
         e.run_record(run["id"].as_str().unwrap()).unwrap()["nodeTypes"],
         run["nodeTypes"]
     );
@@ -210,7 +214,7 @@ fn catalogue_lists_built_ins_and_plugins_without_new_capabilities() {
         "base":"data.set","description":"Says hello","parameters":{"value":"hello"}
     }))
     .unwrap();
-    e.install_plugin(&plugin, false).unwrap();
+    e.install_unsigned_plugin(&plugin, false).unwrap();
     let catalog = e.node_catalog().unwrap();
     assert_eq!(catalog.len(), 14);
     let entry = e.node_type("plugin.greet").unwrap();
@@ -226,4 +230,58 @@ fn catalogue_lists_built_ins_and_plugins_without_new_capabilities() {
         json!(["net.http", "credential.use"])
     );
     assert!(e.node_type("plugin.missing").is_err());
+}
+
+#[tokio::test]
+async fn runs_pinned_to_a_newer_expression_language_or_unknown_type_do_not_continue() {
+    let state = tempfile::tempdir().unwrap();
+    let e = Engine::open(state.path()).unwrap();
+    let mut w = workflow(json!([
+        {"id":"gate","type":"flow.approval"},
+        {"id":"after","type":"data.set","parameters":{"value":"{{input}}"}}
+    ]));
+    w.connections = serde_json::from_value(json!([{"from":"gate","to":"after"}])).unwrap();
+    e.save(&w).unwrap();
+    let db = rusqlite::Connection::open(state.path().join("nodin-rust.sqlite")).unwrap();
+    for (field, value, message) in [
+        (
+            "expressionLanguage",
+            json!(2),
+            "expression language version 2",
+        ),
+        (
+            "nodeTypes",
+            json!({"gate":"flow.approval@1","after":"data.set@7"}),
+            "Unsupported node type",
+        ),
+    ] {
+        let waiting = e.run("w", json!("x")).await.unwrap();
+        let id = waiting["id"].as_str().unwrap();
+        let mut record = e.run_record(id).unwrap();
+        record[field] = value;
+        db.execute(
+            "UPDATE runs SET body=? WHERE id=?",
+            rusqlite::params![record.to_string(), id],
+        )
+        .unwrap();
+        let err = e.approve(id).await.unwrap_err().to_string();
+        assert!(err.contains(message), "{err}");
+        // Refused before any state change.
+        assert_eq!(e.run_record(id).unwrap()["status"], "waiting_approval");
+    }
+}
+
+#[test]
+fn generated_node_reference_is_current() {
+    // Regenerate with: n3n nodes docs > docs/workflow-engine/node-reference.md
+    let committed =
+        include_str!("../../../docs/workflow-engine/node-reference.md").replace("\r\n", "\n");
+    assert_eq!(
+        nodin_core::registry::reference_markdown(),
+        committed,
+        "docs/workflow-engine/node-reference.md is stale: run `n3n nodes docs`"
+    );
+    for d in nodin_core::registry::descriptors() {
+        assert!(committed.contains(&format!("## {}", d.type_id())));
+    }
 }

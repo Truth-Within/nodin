@@ -1,0 +1,199 @@
+{
+  "approval-done": {
+    "nodes": {
+      "after": {
+        "error": null,
+        "output": "approved input",
+        "status": "succeeded"
+      },
+      "gate": {
+        "error": null,
+        "output": "approved input",
+        "status": "succeeded"
+      }
+    },
+    "status": "succeeded"
+  },
+  "approval-waiting": {
+    "nodes": {},
+    "status": "waiting_approval"
+  },
+  "data": {
+    "nodes": {
+      "f": {
+        "error": null,
+        "output": null,
+        "status": "skipped"
+      },
+      "map": {
+        "error": null,
+        "output": [
+          {
+            "n": 1,
+            "who": null
+          },
+          {
+            "n": 2,
+            "who": null
+          },
+          {
+            "n": 3,
+            "who": null
+          }
+        ],
+        "status": "succeeded"
+      },
+      "no": {
+        "error": null,
+        "output": {
+          "condition": false,
+          "value": [
+            {
+              "n": 1,
+              "who": null
+            },
+            {
+              "n": 2,
+              "who": null
+            },
+            {
+              "n": 3,
+              "who": null
+            }
+          ]
+        },
+        "status": "succeeded"
+      },
+      "same": {
+        "error": null,
+        "output": {
+          "name": "nodin"
+        },
+        "status": "succeeded"
+      },
+      "set": {
+        "error": null,
+        "output": {
+          "a": 1,
+          "b": [
+            true,
+            null,
+            "x"
+          ],
+          "from": "nodin"
+        },
+        "status": "succeeded"
+      },
+      "start": {
+        "error": null,
+        "output": {
+          "name": "nodin"
+        },
+        "status": "succeeded"
+      },
+      "t": {
+        "error": null,
+        "output": "true branch",
+        "status": "succeeded"
+      },
+      "wait": {
+        "error": null,
+        "output": "true branch",
+        "status": "succeeded"
+      },
+      "yes": {
+        "error": null,
+        "output": {
+          "condition": true,
+          "value": [
+            {
+              "n": 1,
+              "who": null
+            },
+            {
+              "n": 2,
+              "who": null
+            },
+            {
+              "n": 3,
+              "who": null
+            }
+          ]
+        },
+        "status": "succeeded"
+      }
+    },
+    "status": "succeeded"
+  },
+  "fail": {
+    "nodes": {
+      "boom": {
+        "error": "Stop here",
+        "output": null,
+        "status": "failed"
+      }
+    },
+    "status": "failed"
+  },
+  "files": {
+    "nodes": {
+      "create": {
+        "error": null,
+        "output": {
+          "bytes": 20,
+          "created": true,
+          "path": "out/note.txt"
+        },
+        "status": "succeeded"
+      },
+      "dir": {
+        "error": null,
+        "output": {
+          "created": true,
+          "path": "out"
+        },
+        "status": "succeeded"
+      },
+      "list": {
+        "error": null,
+        "output": {
+          "entries": [
+            "note.txt"
+          ],
+          "path": "out"
+        },
+        "status": "succeeded"
+      },
+      "read": {
+        "error": null,
+        "output": {
+          "path": "out/note.txt",
+          "text": "hello {{input.name}}"
+        },
+        "status": "succeeded"
+      }
+    },
+    "status": "succeeded"
+  },
+  "http": {
+    "nodes": {
+      "get": {
+        "error": null,
+        "output": {
+          "json": {
+            "items": [
+              1,
+              2,
+              3
+            ],
+            "ok": true
+          },
+          "status": 200,
+          "text": "{\"ok\":true,\"items\":[1,2,3]}"
+        },
+        "status": "succeeded"
+      }
+    },
+    "status": "succeeded"
+  }
+}

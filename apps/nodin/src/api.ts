@@ -120,10 +120,6 @@ const commands: Record<string, [string, (p: Args) => Args]> = {
   integrations: ["node_types", () => ({})],
   node_catalog: ["node_catalog", () => ({})],
   plugins: ["plugins_list", () => ({})],
-  plugin_install: [
-    "plugin_install",
-    (p) => ({ manifest: p.manifest, replace: p.replace === true }),
-  ],
 };
 export const rpc = <T>(method: string, payload: unknown = {}): Promise<T> => {
   const entry = commands[method];
@@ -157,6 +153,9 @@ export const confirmed = {
     invoke<Confirmed<unknown>>("delete_credential", { id }),
   removePlugin: (id: string) =>
     invoke<Confirmed<unknown>>("plugin_remove", { id }),
+  /** Signed packages install directly; unsigned manifests ask natively first. */
+  installPlugin: (manifest: unknown, replace: boolean) =>
+    invoke<Confirmed<unknown>>("plugin_install", { manifest, replace }),
 };
 /** Tell the native close guard whether the editor holds unsaved changes. */
 export const reportUnsaved = (dirty: boolean, name: string) =>

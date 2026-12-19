@@ -273,7 +273,7 @@ impl Engine {
         validate(&w)?;
         let run_id = uuid::Uuid::new_v4().to_string();
         let _lease = self.lock_run(&run_id)?;
-        let r = json!({"id":run_id,"workflow_id":id,"created":now(),"status":"running","nodes":{},"workflow":w,"nodeTypes":registry::pin(&w)?,"input":input,"approvals":[]});
+        let r = json!({"id":run_id,"workflow_id":id,"created":now(),"status":"running","nodes":{},"workflow":w,"nodeTypes":registry::pin(&w)?,"expressionLanguage":registry::EXPRESSION_LANGUAGE,"input":input,"approvals":[]});
         self.checkpoint(&r)?;
         self.execute_run(w, input, r).await
     }
@@ -287,6 +287,7 @@ impl Engine {
             .context("This historical execution has no resumable workflow snapshot")?;
         validate(&w)?;
         trust::ensure_usable(&self.db.lock().unwrap(), &w)?;
+        registry::check_pins(&r)?;
         let node = r["waitingNode"]
             .as_str()
             .context("Missing approval node")?
@@ -382,6 +383,7 @@ impl Engine {
         let run_id = r["id"].as_str().context("Missing execution id")?.to_owned();
         // Revocation is checked at run time too, including resumed runs.
         trust::ensure_usable(&self.db.lock().unwrap(), &w)?;
+        registry::check_pins(&r)?;
         let seconds = w.settings["timeout"]
             .as_f64()
             .unwrap_or(3600.0)

@@ -48,8 +48,11 @@ impl Plugin {
 }
 impl Engine {
     /// Install an unsigned schema-1 manifest as a "local unsigned data-only"
-    /// plugin. Schema-2 manifests must come as signed packages.
-    pub fn install_plugin(&self, plugin: &Plugin, replace: bool) -> Result<Value> {
+    /// plugin (DE-3 development mode). Clients call this only after the user
+    /// explicitly chose to trust an unsigned manifest: the CLI needs
+    /// `--allow-unsigned`, the desktop asks for native confirmation. Schema-2
+    /// manifests must come as signed packages.
+    pub fn install_unsigned_plugin(&self, plugin: &Plugin, replace: bool) -> Result<Value> {
         plugin.validate()?;
         if plugin.schema_version != 1 {
             bail!("A schema-2 manifest must be installed as a signed package")

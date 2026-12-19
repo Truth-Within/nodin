@@ -156,6 +156,16 @@ export async function runSmoke() {
     );
     manifest.dispatchEvent(new Event("input", { bubbles: true }));
     await pause();
+    // DE-3: an unsigned manifest needs explicit native consent; declining
+    // installs nothing.
+    await invoke("smoke_dialogs", { answers: [false] });
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.textContent === "Install integration")!
+      .click();
+    await until(() => statusText() === "Unsigned integration not installed");
+    if ((await rpc<any[]>("plugins")).some((p: any) => p.id === "smoke-plugin"))
+      throw new Error("Declined unsigned plugin was installed");
+    await invoke("smoke_dialogs", { answers: [true] });
     Array.from(document.querySelectorAll("button"))
       .find((b) => b.textContent === "Install integration")!
       .click();
@@ -935,7 +945,7 @@ export async function runSmoke() {
           "Rust execution succeeded",
           "shared SQLite history inspected",
           "approval button resumes persisted checkpoint",
-          "desktop installs declarative plugin and refreshes node library",
+          "desktop installs declarative plugin only after native consent for an unsigned manifest (declining installs nothing) and refreshes node library",
           "installed plugin executes through shared Rust engine",
           "desktop removes plugin and refreshes node library",
           "desktop cancels waiting execution and persists cancelled status",

@@ -161,10 +161,15 @@ Branch `feature/c-registry` from main `0560abd`, under the owner's full implemen
    - native confirmation for plugin removal;
    - plugin trust labels;
    - forms generated from parameter schemas.
-5. **Supply chain:** `deny.toml`, `scripts/check_pins.py` and a `supply-chain` job; per-target CycloneDX SBOM artifacts.
-6. **WASM spike:** wasmtime 51 adopted for Milestone I (fuel, epoch and memory limits; no ambient authority).
-7. **Tests:**
-   - 72 engine and CLI tests, of which 19 are new: registry 8, trust 6, portable 3, CLI 2;
+5. **Acceptance gaps closed within C:**
+   - unsigned manifests need explicit development-mode consent (`--allow-unsigned`, or a native desktop confirmation) (DE-3);
+   - runs pin the expression-language version (DE-2);
+   - a golden test against the pre-registry engine (DE-1);
+   - `n3n nodes docs` generates the committed node reference (DE-1).
+6. **Supply chain:** `deny.toml`, `scripts/check_pins.py` and a `supply-chain` job; per-target CycloneDX SBOM artifacts.
+7. **WASM spike:** wasmtime 51 adopted for Milestone I (fuel, epoch and memory limits; no ambient authority).
+8. **Tests:**
+   - 75 engine and CLI tests, of which 22 are new: registry 10, golden outputs 1, trust 6, portable 3, CLI 2;
    - 2 opt-in keystore tests;
    - 11 frontend unit tests;
    - 33 desktop smoke checks (4 new, including the LF-10 bridge-removal probe).

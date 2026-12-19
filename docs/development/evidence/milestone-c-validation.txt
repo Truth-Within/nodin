@@ -1,31 +1,33 @@
-Milestone C validation — 2026-12-19T09:45Z, branch feature/c-registry, code at b9d582a plus docs
+Milestone C validation — 2026-12-19T09:52Z, branch feature/c-registry (working tree at commit time)
 Host: Ubuntu 24.04 container (x86_64), rustc 1.97.0 (2d8144b78 2026-07-07), node v22.23.5
 
 == Lint
 fmt ok
 clippy core/cli ok
 clippy desktop ok
-prettier: all matched files use Prettier code style
+tsc done
+prettier: all matched files use Prettier code style (after formatting smoke.ts)
 
-== cargo test -p nodin-core -p n3n --locked (72 passed, 0 failed, 2 opt-in ignored)
-  tests/cli.rs: ok. 13 passed; 0 failed; 1
-  tests/cancellation.rs: ok. 2 passed; 0 failed; 0
-  tests/credentials.rs: ok. 1 passed; 0 failed; 1
-  tests/engine.rs: ok. 10 passed; 0 failed; 0
-  tests/filesystem.rs: ok. 4 passed; 0 failed; 0
-  tests/grants.rs: ok. 11 passed; 0 failed; 0
-  tests/http.rs: ok. 3 passed; 0 failed; 0
-  tests/plugins.rs: ok. 3 passed; 0 failed; 0
-  tests/portable.rs: ok. 3 passed; 0 failed; 0
-  tests/recovery.rs: ok. 2 passed; 0 failed; 0
-  tests/registry.rs: ok. 8 passed; 0 failed; 0
-  tests/trust.rs: ok. 6 passed; 0 failed; 0
-  tests/workflows.rs: ok. 6 passed; 0 failed; 0
-  result:: 0 failed; 0 ignored; 0 measured;
+== cargo test -p nodin-core -p n3n --locked: 75 passed, 0 failed, 2 opt-in ignored
+  tests/cli.rs: 13 passed, 0 failed, 1 ignored
+  tests/cancellation.rs: 2 passed, 0 failed, 0 ignored
+  tests/credentials.rs: 1 passed, 0 failed, 1 ignored
+  tests/engine.rs: 10 passed, 0 failed, 0 ignored
+  tests/filesystem.rs: 4 passed, 0 failed, 0 ignored
+  tests/golden_outputs.rs: 1 passed, 0 failed, 0 ignored
+  tests/grants.rs: 11 passed, 0 failed, 0 ignored
+  tests/http.rs: 3 passed, 0 failed, 0 ignored
+  tests/plugins.rs: 3 passed, 0 failed, 0 ignored
+  tests/portable.rs: 3 passed, 0 failed, 0 ignored
+  tests/recovery.rs: 2 passed, 0 failed, 0 ignored
+  tests/registry.rs: 10 passed, 0 failed, 0 ignored
+  tests/trust.rs: 6 passed, 0 failed, 0 ignored
+  tests/workflows.rs: 6 passed, 0 failed, 0 ignored
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s	
 
-== Opt-in native keystore tests (Secret Service via gnome-keyring, fresh HOME)
+== Opt-in native keystore tests (Secret Service via gnome-keyring, fresh HOME): 2 passed
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.14s
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.49s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.46s
 
 == Frontend
 ui:build ok
@@ -42,7 +44,7 @@ passed: True checks: 33
   - Rust execution succeeded
   - shared SQLite history inspected
   - approval button resumes persisted checkpoint
-  - desktop installs declarative plugin and refreshes node library
+  - desktop installs declarative plugin only after native consent for an unsigned manifest (declining installs nothing) and refreshes node library
   - installed plugin executes through shared Rust engine
   - desktop removes plugin and refreshes node library
   - desktop cancels waiting execution and persists cancelled status
@@ -86,6 +88,9 @@ bans ok, licenses ok, sources ok
 Negative checks: tampered package.json range, foreign lockfile host and local action each reported (exit 1); MPL-2.0 removed from allowlist -> cargo deny licenses rejected
 SBOM: cargo cyclonedx 0.5.10 CycloneDX 1.6: n3n 247, nodin-core 231, nodin-desktop 393 components (x86_64-unknown-linux-gnu); npm sbom (webview, --omit dev) 24 components
 
+== DE-1 golden outputs
+crates/nodin-core/tests/fixtures/node-outputs.json recorded by running tests/golden_outputs.rs in a git worktree of main 0560abd (pre-registry engine) with NODIN_RECORD_GOLDEN; the branch reproduces it exactly (13 types, 7 cases).
+
 == SDK schemas
 sdk/plugin.schema.json and sdk/plugin-package.schema.json pass Draft 2020-12 meta-validation; a package produced by 'n3n plugins sign' validates; schema-1 example validates; schema 2 without publisher and a package with a schema-1 manifest are rejected
 
@@ -93,4 +98,4 @@ sdk/plugin.schema.json and sdk/plugin-package.schema.json pass Draft 2020-12 met
 See evidence/wasm-runtime-spike.txt
 
 == Hosted CI
-Runs for 12971ad and later were refused by GitHub before starting: 'The job was not started because recent account payments have failed or your spending limit needs to be increased.' Last hosted green run on this branch: f6fee6a (4 targets + cargo-audit).
+Runs for 12971ad and later were refused by GitHub before starting: 'The job was not started because recent account payments have failed or your spending limit needs to be increased.' Last hosted green run on this branch: f6fee6a (4 targets + cargo-audit), which covered the registry, trust and portable engine tests.
