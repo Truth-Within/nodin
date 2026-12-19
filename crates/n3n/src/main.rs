@@ -69,6 +69,44 @@ enum Action {
         #[command(subcommand)]
         command: NodeAction,
     },
+    /// The background service: status, job execution, OS login integration.
+    Service {
+        #[command(subcommand)]
+        command: ServiceAction,
+    },
+    /// Write a backup (database, blobs, manifest; never credential values)
+    /// into a new directory.
+    Backup {
+        dir: PathBuf,
+    },
+    /// Restore a backup into an empty or new NODIN_HOME (--home).
+    Restore {
+        dir: PathBuf,
+    },
+}
+#[derive(Subcommand)]
+enum ServiceAction {
+    /// Whether the service runs, with job and wakeup counts.
+    Status,
+    /// Execute queued jobs in this process (the same claim protocol as the
+    /// service). With --drain, stop when none is left.
+    Work {
+        #[arg(long)]
+        drain: bool,
+    },
+    /// Fire due wakeups and recover jobs whose executor died.
+    Recover,
+    /// Register the service to start at login (systemd user unit, launchd
+    /// agent, or a Windows logon task). --enable also starts it now.
+    Install {
+        #[arg(long)]
+        enable: bool,
+    },
+    /// Remove the login registration.
+    Uninstall {
+        #[arg(long)]
+        disable: bool,
+    },
 }
 #[derive(Subcommand)]
 enum TrustAction {
@@ -183,8 +221,44 @@ enum RunAction {
         #[arg(long)]
         acknowledge_side_effects: bool,
     },
-    List,
+    /// Runs, newest first, a page at a time.
+    List {
+        /// Show runs older than this cursor (`<created>:<id>` from the last
+        /// run of the previous page).
+        #[arg(long)]
+        before: Option<String>,
+        #[arg(long, default_value_t = 100)]
+        limit: usize,
+        #[arg(long)]
+        workflow: Option<String>,
+    },
     Get {
+        id: String,
+    },
+    /// The run's event stream (node transitions with timing; no data).
+    Events {
+        id: String,
+        #[arg(long, default_value_t = 0)]
+        after: i64,
+        #[arg(long, default_value_t = 1000)]
+        limit: usize,
+    },
+    /// Delete finished, unpinned runs (never running, queued or waiting ones).
+    Prune {
+        #[arg(long)]
+        older_than: Option<f64>,
+        #[arg(long)]
+        keep: Option<usize>,
+        #[arg(long)]
+        workflow: Option<String>,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Exempt a run from retention.
+    Pin {
+        id: String,
+    },
+    Unpin {
         id: String,
     },
     Approve {
@@ -297,6 +371,12 @@ enum WorkflowAction {
         #[arg(long, default_value = "null")]
         input: String,
     },
+    /// Queue a run for the background service (or `n3n service work`).
+    Enqueue {
+        id: String,
+        #[arg(long, default_value = "null")]
+        input: String,
+    },
     Unschedule {
         id: String,
     },
@@ -324,6 +404,12 @@ async fn main() {
 async fn run() -> Result<()> {
     let cli = Cli::parse();
     let root = cli.home.unwrap_or_else(nodin_core::home);
+    if let Action::Restore { dir } = &cli.command {
+        // Restore must not create a database in the target first.
+        let report = nodin_core::restore(dir, &root)?;
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
     let engine = Engine::open(&root)?.with_actor("cli");
     let value = match cli.command {
         Action::Credentials { command } => match command {
@@ -414,7 +500,17 @@ async fn run() -> Result<()> {
             WorkflowAction::Validate { id } => {
                 json!({"order":engine.validate_workflow(&engine.workflow(&id)?)?})
             }
+            WorkflowAction::Enqueue { id, input } => {
+                let run = engine.enqueue(&id, serde_json::from_str::<Value>(&input)?)?;
+                if !engine.service_running() {
+                    eprintln!("Background service not running: the run stays queued until `n3n up` or `n3n service work` executes it");
+                }
+                json!({"id": run["id"], "status": run["status"]})
+            }
             WorkflowAction::Run { id, input } => {
+                if !engine.service_running() {
+                    eprintln!("Background service not running: this run executes in this process and stops if it exits");
+                }
                 let result = engine
                     .run(&id, serde_json::from_str::<Value>(&input)?)
                     .await?;
@@ -433,7 +529,11 @@ async fn run() -> Result<()> {
                 engine.delete_workflow(&id)?
             }
         },
-        Action::Runs { command } => match command.unwrap_or(RunAction::List) {
+        Action::Runs { command } => match command.unwrap_or(RunAction::List {
+            before: None,
+            limit: 100,
+            workflow: None,
+        }) {
             RunAction::Resume {
                 id,
                 acknowledge_side_effects,
@@ -445,7 +545,30 @@ async fn run() -> Result<()> {
                 }
                 result
             }
-            RunAction::List => json!(engine.runs()?),
+            RunAction::List {
+                before,
+                limit,
+                workflow,
+            } => {
+                let before = before
+                    .map(|c| -> Result<(f64, String)> {
+                        let (at, id) = c
+                            .split_once(':')
+                            .context("--before takes <created>:<id> from the previous page")?;
+                        Ok((at.parse()?, id.to_owned()))
+                    })
+                    .transpose()?;
+                json!(engine.runs_page(before, limit, workflow.as_deref())?)
+            }
+            RunAction::Events { id, after, limit } => json!(engine.run_events(&id, after, limit)?),
+            RunAction::Prune {
+                older_than,
+                keep,
+                workflow,
+                dry_run,
+            } => engine.prune_runs(older_than, keep, workflow.as_deref(), dry_run)?,
+            RunAction::Pin { id } => engine.pin_run(&id, true)?,
+            RunAction::Unpin { id } => engine.pin_run(&id, false)?,
             RunAction::Get { id } => engine.run_record(&id)?,
             RunAction::Cancel { id } => engine.cancel(&id)?,
             RunAction::Approve { id } => {
@@ -571,6 +694,31 @@ async fn run() -> Result<()> {
                 json!({"valid":true,"id":plugin.id})
             }
         },
+        Action::Service { command } => match command {
+            ServiceAction::Status => engine.service_status()?,
+            ServiceAction::Recover => {
+                let orphans = engine.recover_orphans()?;
+                let fired = engine.fire_due_wakeups()?;
+                json!({"orphans": orphans, "wakeupsFired": fired})
+            }
+            ServiceAction::Work { drain } => {
+                let mut outcomes = vec![];
+                loop {
+                    engine.recover_orphans()?;
+                    engine.fire_due_wakeups()?;
+                    match engine.work_one().await? {
+                        Some(outcome) => outcomes.push(outcome),
+                        None if drain => break,
+                        None => tokio::time::sleep(std::time::Duration::from_millis(200)).await,
+                    }
+                }
+                json!({"executed": outcomes.len(), "jobs": outcomes})
+            }
+            ServiceAction::Install { enable } => service_install(&root, enable)?,
+            ServiceAction::Uninstall { disable } => service_uninstall(disable)?,
+        },
+        Action::Backup { dir } => engine.backup(&dir)?,
+        Action::Restore { .. } => unreachable!("handled before the engine opens"),
         Action::Serve => {
             engine.serve().await?;
             return Ok(());
@@ -622,6 +770,140 @@ async fn run() -> Result<()> {
     println!("{}", serde_json::to_string_pretty(&value)?);
     Ok(())
 }
+/// Where the login registration lives on this OS.
+fn service_unit_path() -> Result<Option<PathBuf>> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    Ok(if cfg!(target_os = "linux") {
+        Some(
+            home.context("HOME is not set")?
+                .join(".config/systemd/user/nodin.service"),
+        )
+    } else if cfg!(target_os = "macos") {
+        Some(
+            home.context("HOME is not set")?
+                .join("Library/LaunchAgents/dev.nodin.service.plist"),
+        )
+    } else {
+        None
+    })
+}
+
+/// The login registration's content for this OS.
+fn service_unit(exe: &std::path::Path, root: &std::path::Path) -> String {
+    if cfg!(target_os = "macos") {
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>dev.nodin.service</string>
+  <key>ProgramArguments</key><array><string>{}</string><string>--home</string><string>{}</string><string>serve</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+</dict></plist>
+"#,
+            exe.display(),
+            root.display()
+        )
+    } else {
+        format!(
+            "[Unit]\nDescription=nodin background service (schedules, timer waits, queued runs)\n\n[Service]\nExecStart=\"{}\" --home \"{}\" serve\nRestart=on-failure\nRestartSec=5\n\n[Install]\nWantedBy=default.target\n",
+            exe.display(),
+            root.display()
+        )
+    }
+}
+
+fn service_install(root: &std::path::Path, enable: bool) -> Result<Value> {
+    let exe = std::env::current_exe()?;
+    match service_unit_path()? {
+        Some(path) => {
+            std::fs::create_dir_all(path.parent().unwrap())?;
+            std::fs::write(&path, service_unit(&exe, root))?;
+            let commands: Vec<Vec<String>> = if cfg!(target_os = "macos") {
+                vec![vec![
+                    "launchctl".into(),
+                    "load".into(),
+                    "-w".into(),
+                    path.display().to_string(),
+                ]]
+            } else {
+                vec![
+                    vec!["systemctl".into(), "--user".into(), "daemon-reload".into()],
+                    vec![
+                        "systemctl".into(),
+                        "--user".into(),
+                        "enable".into(),
+                        "--now".into(),
+                        "nodin.service".into(),
+                    ],
+                ]
+            };
+            if enable {
+                for c in &commands {
+                    let status = Command::new(&c[0]).args(&c[1..]).status()?;
+                    if !status.success() {
+                        bail!("{} failed: {status}", c.join(" "))
+                    }
+                }
+            }
+            Ok(
+                json!({"installed": path, "enabled": enable, "enableWith": if enable { Value::Null } else { json!(commands.iter().map(|c| c.join(" ")).collect::<Vec<_>>()) }}),
+            )
+        }
+        None => {
+            let command = vec![
+                "schtasks".to_owned(),
+                "/Create".into(),
+                "/SC".into(),
+                "ONLOGON".into(),
+                "/TN".into(),
+                "nodin".into(),
+                "/TR".into(),
+                format!("\"{}\" --home \"{}\" serve", exe.display(), root.display()),
+                "/F".into(),
+            ];
+            if enable {
+                let status = Command::new(&command[0]).args(&command[1..]).status()?;
+                if !status.success() {
+                    bail!("schtasks failed: {status}")
+                }
+            }
+            Ok(
+                json!({"installed": if enable { json!("logon task nodin") } else { Value::Null }, "enabled": enable, "enableWith": if enable { Value::Null } else { json!(command.join(" ")) }}),
+            )
+        }
+    }
+}
+
+fn service_uninstall(disable: bool) -> Result<Value> {
+    match service_unit_path()? {
+        Some(path) => {
+            if disable {
+                let _ = if cfg!(target_os = "macos") {
+                    Command::new("launchctl")
+                        .args(["unload", "-w"])
+                        .arg(&path)
+                        .status()
+                } else {
+                    Command::new("systemctl")
+                        .args(["--user", "disable", "--now", "nodin.service"])
+                        .status()
+                };
+            }
+            let removed = std::fs::remove_file(&path).is_ok();
+            Ok(json!({"removed": removed, "path": path}))
+        }
+        None => {
+            if disable {
+                Command::new("schtasks")
+                    .args(["/Delete", "/TN", "nodin", "/F"])
+                    .status()?;
+            }
+            Ok(json!({"removed": disable}))
+        }
+    }
+}
+
 fn read_json_limited(path: &std::path::Path) -> Result<Value> {
     use std::io::Read;
     let mut bytes = Vec::new();
