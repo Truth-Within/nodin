@@ -50,6 +50,29 @@ jobs:
         timeout-minutes: 10
       - run: npm run ui:build
       - run: npm run test:ui
+      - run: cargo clippy -p nodin-desktop --locked -- -D warnings
+      # Native-window smoke suite on every platform (ADR-020): debug build with
+      # scripted dialog answers, isolated state, real filesystem/HTTP fixtures
+      # and a disposable credential in the platform's own credential store.
+      - name: Build desktop smoke binaries
+        run: cargo build -p n3n -p nodin-desktop --locked --features tauri/custom-protocol
+      - name: Desktop smoke (Linux, Xvfb + Secret Service)
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: >-
+          xvfb-run -a dbus-run-session -- bash -c
+          'printf x | gnome-keyring-daemon --unlock --components=secrets >/dev/null;
+          python3 scripts/smoke_desktop.py --report desktop-smoke-report.json'
+      - name: Desktop smoke (Windows and macOS)
+        if: runner.os != 'Linux'
+        timeout-minutes: 10
+        run: python scripts/smoke_desktop.py --report desktop-smoke-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-smoke-${{ matrix.target }}
+          path: desktop-smoke-report.json
+          if-no-files-found: warn
       - run: npm audit --audit-level=high
       - run: cargo build -p n3n --release --locked --target ${{ matrix.target }}
       - name: Native executable runtime check
