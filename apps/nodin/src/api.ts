@@ -2,11 +2,24 @@
 // remains authoritative for validation, permissions and execution rules.
 import { invoke } from "@tauri-apps/api/core";
 
+export type RunNode = {
+  status: string;
+  attempts?: number;
+  output?: unknown;
+  error?: string;
+};
 export type Run = {
   id: string;
   workflow_id: string;
   status: string;
   waitingNode?: string;
+  created?: number;
+  finished?: number;
+  error?: string;
+  nodes?: Record<string, RunNode>;
+  workflow?: { name?: string; nodes?: { id: string; type: string }[] };
+  approvals?: unknown[];
+  recoveries?: unknown[];
 };
 export type WorkflowNode = {
   [key: string]: unknown;

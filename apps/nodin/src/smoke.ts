@@ -589,6 +589,200 @@ export async function runSmoke() {
       branchRun.nodes[noId]?.status !== "skipped"
     )
       throw new Error("IF/ELSE execution did not follow the true branch");
+    // Execution inspector: run statuses on the canvas, read-only details.
+    const nodeCard = (nid: string) =>
+      document.querySelector<HTMLElement>(`.nodin-node[data-node-id="${nid}"]`);
+    await until(
+      () =>
+        !!nodeCard(yesId)?.classList.contains("status-succeeded") &&
+        !!nodeCard(noId)?.classList.contains("status-skipped"),
+    );
+    const dirtyText = () => document.querySelector(".dirty")?.textContent ?? "";
+    if (dirtyText() !== "") throw new Error("Saved workflow reported unsaved");
+    const runItem = (rid: string) =>
+      document.querySelector<HTMLButtonElement>(
+        `button.run-item[data-run-id="${rid}"]`,
+      );
+    const detailFor = (rid: string) =>
+      document.querySelector(`.run-detail[data-run-id="${rid}"]`);
+    const versionsBefore = JSON.stringify(savedBranch);
+    const otherRun = branchHistory.find((r) => r.workflow_id === "rust-hello");
+    if (!otherRun) throw new Error("Expected an earlier rust-hello run");
+    await until(() => !!runItem(otherRun.id));
+    runItem(otherRun.id)!.click();
+    await until(() => !!detailFor(otherRun.id));
+    if (document.querySelector(".nodin-node[data-status]"))
+      throw new Error("Another workflow's run must not colour the canvas");
+    const detailRows = Array.from(
+      detailFor(otherRun.id)!.querySelectorAll("tbody tr"),
+    ).map((tr) => (tr as HTMLElement).dataset.nodeId);
+    if (
+      [...detailRows].sort().join(",") !==
+      Object.keys(otherRun.nodes).sort().join(",")
+    )
+      throw new Error("Run details missing nodes: " + detailRows.join(","));
+    runItem(branchRun.id)!.click();
+    await until(
+      () =>
+        !!detailFor(branchRun.id) &&
+        !!nodeCard(noId)?.classList.contains("status-skipped"),
+    );
+    if (
+      !detailFor(branchRun.id)!.querySelector(
+        `tr[data-node-id="${noId}"] .status-skipped`,
+      )
+    )
+      throw new Error("Run details do not show the skipped branch");
+    const afterInspect = await invoke<any>("engine_call", {
+      method: "get",
+      payload: { id: branchRun.workflow_id },
+    });
+    if (JSON.stringify(afterInspect) !== versionsBefore || dirtyText() !== "")
+      throw new Error("Inspecting runs changed the workflow");
+    // Inspector approval and cancellation controls.
+    for (const decision of ["approve", "cancel"]) {
+      const pending = await invoke<any>("engine_call", {
+        method: "run",
+        payload: { id: "smoke-approval", input: null },
+      });
+      buttonNamed("Refresh").click();
+      await until(() => !!runItem(pending.id));
+      runItem(pending.id)!.click();
+      await until(() => !!detailFor(pending.id));
+      if (decision === "approve") {
+        buttonNamed("Approve selected execution").click();
+        await until(() => statusText() === "Execution succeeded");
+      } else {
+        buttonNamed("Cancel selected execution").click();
+        await until(() => statusText() === "Cancellation requested");
+      }
+      const expected = decision === "approve" ? "succeeded" : "cancelled";
+      await until(
+        () => !!detailFor(pending.id)?.querySelector(`h3 .status-${expected}`),
+      );
+    }
+    runItem(branchRun.id)!.click();
+    await until(() => !!detailFor(branchRun.id));
+    // Unsaved-change protection.
+    setField(field<HTMLInputElement>("Workflow name"), "UI branch edited");
+    await until(() => dirtyText() === "Unsaved changes");
+    buttonNamed("New").click();
+    await until(() => !!document.querySelector('[role="alertdialog"]'));
+    buttonNamed("Keep editing").click();
+    await until(() => !document.querySelector('[role="alertdialog"]'));
+    if (
+      canvasNodes().length !== 3 ||
+      field<HTMLInputElement>("Workflow name").value !== "UI branch edited"
+    )
+      throw new Error("Keep editing lost the unsaved edits");
+    setField(select, "rust-hello");
+    await pause();
+    if (!document.querySelector('[role="alertdialog"]'))
+      throw new Error("Opening a workflow did not ask about unsaved edits");
+    buttonNamed("Keep editing").click();
+    await pause();
+    if (select.value !== branchRun.workflow_id)
+      throw new Error("Workflow selector moved although opening was cancelled");
+    buttonNamed("New").click();
+    await until(() => !!document.querySelector('[role="alertdialog"]'));
+    buttonNamed("Discard changes").click();
+    await until(() => canvasNodes().length === 0 && dirtyText() === "");
+    setField(select, branchRun.workflow_id);
+    await until(
+      () =>
+        canvasNodes().length === 3 &&
+        field<HTMLInputElement>("Workflow name").value === "UI branch smoke",
+    );
+    if (dirtyText() !== "") throw new Error("Reopened workflow marked unsaved");
+    // Validation before save: the engine's message is shown, nothing saved.
+    clickElement(nodeCard(yesId)!);
+    await until(() => {
+      try {
+        return labelled<HTMLInputElement>("Attempts").value === "2";
+      } catch {
+        return false;
+      }
+    });
+    setField(labelled<HTMLInputElement>("Attempts"), "11");
+    await until(() => dirtyText() === "Unsaved changes");
+    buttonNamed("Save").click();
+    await until(
+      () =>
+        document
+          .querySelector(".banner.error")
+          ?.textContent?.includes("Invalid retry policy") ?? false,
+    );
+    if (statusText() !== "Not saved: the workflow is not valid")
+      throw new Error("Validation failure not reported: " + statusText());
+    const unchanged = await invoke<any>("engine_call", {
+      method: "get",
+      payload: { id: branchRun.workflow_id },
+    });
+    if (JSON.stringify(unchanged) !== versionsBefore)
+      throw new Error("An invalid workflow was saved");
+    setField(labelled<HTMLInputElement>("Attempts"), "2");
+    await until(() => dirtyText() === "");
+    buttonNamed("Validate").click();
+    await until(
+      () =>
+        statusText().startsWith("Workflow is valid") &&
+        !document.querySelector(".banner.error"),
+    );
+    // Safe deletion: grants and versions go, execution history stays.
+    await invoke("engine_call", {
+      method: "grant_files",
+      payload: { id: branchRun.workflow_id, root, write: false },
+    });
+    await invoke("engine_call", {
+      method: "grant_http",
+      payload: {
+        id: branchRun.workflow_id,
+        origin: "https://example.invalid",
+        methods: ["GET"],
+      },
+    });
+    buttonNamed("Refresh").click();
+    await pause();
+    buttonNamed("Delete").click();
+    await until(() => !!document.querySelector('[role="alertdialog"]'));
+    buttonNamed("Cancel").click();
+    await until(() => !document.querySelector('[role="alertdialog"]'));
+    buttonNamed("Delete").click();
+    await until(() => !!document.querySelector('[role="alertdialog"]'));
+    buttonNamed("Delete workflow").click();
+    await until(() => statusText().startsWith('Deleted "UI branch smoke"'));
+    if (!statusText().includes("grants revoked (folders 1, HTTP 1"))
+      throw new Error("Deletion summary wrong: " + statusText());
+    const afterDelete = {
+      list: await invoke<any[]>("engine_call", { method: "list", payload: {} }),
+      files: await invoke<any[]>("engine_call", {
+        method: "file_grants",
+        payload: {},
+      }),
+      http: await invoke<any[]>("engine_call", {
+        method: "http_grants",
+        payload: {},
+      }),
+      runs: await invoke<any[]>("engine_call", { method: "runs", payload: {} }),
+    };
+    const gone = (rows: any[], key: string) =>
+      !rows.some((r) => r[key] === branchRun.workflow_id);
+    if (
+      !gone(afterDelete.list, "id") ||
+      !gone(afterDelete.files, "workflow") ||
+      !gone(afterDelete.http, "workflow")
+    )
+      throw new Error("Deletion left the workflow or its grants behind");
+    if (!afterDelete.runs.some((r) => r.id === branchRun.id))
+      throw new Error("Deletion removed execution history");
+    if (
+      !Array.from(select.options).every(
+        (o) => o.value !== branchRun.workflow_id,
+      ) ||
+      canvasNodes().length !== 0
+    )
+      throw new Error("Editor still shows the deleted workflow");
+    await until(() => !!runItem(branchRun.id));
     await invoke("smoke_finish", {
       report: {
         passed: true,
@@ -611,6 +805,11 @@ export async function runSmoke() {
           "desktop presents recovery review and resumes failed run with persisted recovery history",
           "desktop builds IF/ELSE by connecting labelled true/false handles; ports persist and execution takes the true branch while skipping false",
           "typed forms configure logic.if and data.set; retry attempts/backoff and workflow timeout controls persist; invalid Advanced JSON is explained inline and changes nothing",
+          "execution inspector colours the canvas only for the edited workflow, lists node details read-only, and inspecting never changes the workflow",
+          "inspector approves and cancels a waiting execution",
+          "unsaved edits prompt before New or opening another workflow; Keep editing preserves them, Discard replaces them",
+          "save validates through the engine first: an invalid retry policy shows the engine error and nothing is saved",
+          "delete asks for confirmation, removes the workflow and its folder and HTTP grants, and keeps execution history",
         ],
       },
     });

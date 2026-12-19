@@ -45,9 +45,12 @@ with tempfile.TemporaryDirectory(prefix='nodin-desktop-smoke-') as tmp:
             call('workflow', 'import', str(repo / 'examples/rust-hello.json'))
             call('permissions', 'grant-files', 'rust-hello', str(folder))
             call('permissions', 'grant-http', 'rust-hello', f'http://127.0.0.1:{server.server_port}')
-            subprocess.run([str(desktop)], env={**os.environ, 'NODIN_HOME': str(state), 'NODIN_SMOKE_REPORT': str(report)}, timeout=60, check=True)
+            launched = subprocess.run([str(desktop)], env={**os.environ, 'NODIN_HOME': str(state), 'NODIN_SMOKE_REPORT': str(report)}, timeout=60)
+            if not report.exists():
+                raise SystemExit(f'desktop exited with status {launched.returncode} without a smoke report')
             result = json.loads(report.read_text())
-            assert result['passed'], result
+            # Surface the in-app failure reason before checking the exit status.
+            assert result['passed'] and launched.returncode == 0, result
             assert (folder / 'desktop-created.txt').read_text() == 'Created through nodin desktop'
             result['checks'].append('independent filesystem content verification')
             args.report.write_text(json.dumps(result, indent=2) + '\n')
