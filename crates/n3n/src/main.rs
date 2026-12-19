@@ -366,10 +366,9 @@ async fn run() -> Result<()> {
                 if bytes.len() > 4 * 1024 * 1024 {
                     bail!("Workflow exceeds 4 MiB")
                 };
-                let w: Workflow = serde_json::from_slice(&bytes)?;
-                engine.save(&w)?
+                engine.import_workflow(&serde_json::from_slice(&bytes)?)?
             }
-            WorkflowAction::Export { id } => serde_json::to_value(engine.workflow(&id)?)?,
+            WorkflowAction::Export { id } => engine.export_workflow(&id)?,
             WorkflowAction::Validate { id } => {
                 json!({"order":engine.validate_workflow(&engine.workflow(&id)?)?})
             }

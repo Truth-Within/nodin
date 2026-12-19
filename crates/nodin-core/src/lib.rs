@@ -23,6 +23,7 @@ mod filesystem;
 mod grants;
 mod http;
 mod plugins;
+pub mod portable;
 mod recovery;
 pub mod registry;
 mod schema;
