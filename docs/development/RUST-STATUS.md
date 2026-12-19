@@ -14,8 +14,8 @@ The Python/Electron results are historical. Do not combine their test count, int
 | Cancellation | Implemented and tested | Cross-client request interrupts async delay, atomic terminal state, CLI and desktop cancel waiting runs; cooperative, not rollback |
 | Reviewed failure/crash recovery | Implemented and tested | Real terminated CLI recovery, completed file preservation, active-client exclusion and native desktop review/confirmation |
 | Approval | Implemented and tested | Saved snapshot, atomic claim, completed-node preservation; CLI and desktop controls |
-| Declarative plugins | Implemented and tested | Install/update/remove, parameter defaults, immutable execution snapshots; native tests |
-| Executable language adapters | Not implemented | No untrusted host code enabled |
+| Declarative plugins | Implemented and tested | Install/update/remove, parameter defaults, immutable execution snapshots. Schema-2 manifests install only as ed25519-signed packages from a locally trusted key; plugin and key revocation are checked at install, catalogue, run, approve and resume (Milestone C, docs/plugin-sdk/README.md) |
+| Executable language adapters | Not implemented | No untrusted host code enabled. wasmtime chosen for Milestone I after a measured spike (docs/architecture/wasm-runtime-spike.md) |
 | Scoped filesystem | Implemented and tested | Explicit definition-bound grants; real create/read/list/mkdir operations and boundary tests |
 | Scoped HTTP requests | Implemented and tested | Real TCP and native desktop grant/request/revoke tests; bearer authentication with separate credential grants |
 | Native credentials | Implemented but not fully tested | Fedora real OS-store, authenticated HTTP/redaction, replacement failure and CLI tests; native desktop storage/grant/revoke passed. Windows/macOS store runtime not verified; no encrypted fallback |
@@ -25,6 +25,9 @@ The Python/Electron results are historical. Do not combine their test count, int
 | Native desktop OS automation | Not implemented | Platform APIs require separate authorized adapters |
 | Linux/Windows/macOS CI and packages | Implemented but not fully tested | Execution controls, plugins, cancellation, filesystem and HTTP (9e6b4a6) passed all four hosted targets. Credentials, recovery and Milestone A (4d67b0c, run 50397763467) passed all four hosted targets. Ubuntu 24.04 local desktop smoke and DEB install pass (evidence/milestone-a-validation.txt) |
 | Signing/notarization | Blocked by external dependency | No signing credentials supplied |
+| Node registry and versioned types | Implemented and tested | One descriptor per type drives validation, dispatch, grant capabilities, parameter schemas and the catalogue; runs pin `type@version` (docs/workflow-engine/node-registry.md) |
+| Portable export format | Implemented and tested | Envelope v1 with required types/plugins and credential aliases only; imports never grant (docs/workflow-engine/portable-format.md) |
+| Supply-chain controls | Implemented, CI not yet run | cargo-deny (sources, licences, wildcards), pin check and per-target CycloneDX SBOMs (docs/development/supply-chain.md); verified locally; hosted runs blocked by GitHub billing on 2026-12-19 |
 | Dependency security audit | Implemented and tested | `npm audit` (all platform jobs) and `cargo audit` (`security-audit.yml`, also weekly) run in CI; 0 vulnerabilities; 6 informational RustSec warnings listed below and in security-audit.md |
 
 Current known limits: no durable distributed job queue, no automatic crash replay, no portable encrypted secret fallback, no subworkflows. Scheduled runs execute sequentially in the background service. Concurrent manual runs through different clients are not centrally rate-limited. Editor retry, timeout and conditional-port controls are exposed (Milestone B); advanced debugging (breakpoints, step execution), undo/redo and a window-close unsaved-change prompt are not. Workflow/node extension metadata and editor settings/retry policies are preserved; unknown fields do not imply implemented behavior. Do not import production workflows without reviewing the exported result.
@@ -58,3 +61,23 @@ Branch `feature/editor-completeness`. The editor was split into components witho
 ## Milestone B.1: stabilisation — 2026-12-19
 
 Schema 7 (`SCHEMA_VERSION`), version gate, pre-migration backup and transactional migrations; capability-bound grants with several grants per workflow and an append-only audit log; `n3n doctor` integrity checks; native Rust-owned confirmations for granting and deleting in the desktop; close guard; focus trap; live refresh; desktop smoke in CI on Linux, Windows and macOS. Details: [access grants](../workflow-engine/grants.md). Evidence: evidence/milestone-b1-validation.txt.
+
+## Milestone C: platform foundations — 2026-12-19
+
+Branch `feature/c-registry`.
+
+- **Node registry (ADR-001):** descriptors and handlers replace the hard-coded type list and dispatch. Runs pin `type@version`. Parameter schemas are enforced on save. Grant fingerprints are byte-identical to before (golden test).
+- **Signed plugin packages, trust store and revocation (ADR-015):** schema 8 adds `plugins.signer`, `plugins.signature`, `plugin_trust` and `plugin_revocations`. Migration is transactional and takes a backup first.
+- **Portable export format v1 (ADR-017).**
+- **Scoped desktop IPC (ADR-006):** the generic `engine_call` command is removed, so the webview can only call one named command per operation. The desktop smoke test proves the old entry points are unreachable.
+- **Schema-generated node forms** and plugin trust labels in the editor.
+- **Supply-chain controls (ADR-023).**
+- **WASM runtime decision record (ADR-002).**
+
+Evidence: evidence/milestone-c-validation.txt.
+
+Not in scope:
+
+- executable plugins (Milestone I);
+- a hosted registry;
+- SDK publication, which waits on ADR-022, the owner's licensing decision.
