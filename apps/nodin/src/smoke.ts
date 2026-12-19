@@ -7,6 +7,64 @@ async function until(test: () => boolean) {
   }
   throw new Error("UI condition timed out");
 }
+const buttons = () => Array.from(document.querySelectorAll("button"));
+const buttonNamed = (text: string) => {
+  const found = buttons().find((b) => b.textContent === text);
+  if (!found) throw new Error("Missing button: " + text);
+  return found;
+};
+const statusText = () =>
+  document.querySelector('[role="status"]')?.textContent ?? "";
+function setField(
+  element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
+  value: string,
+) {
+  const prototype =
+    element instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : element instanceof HTMLSelectElement
+        ? HTMLSelectElement.prototype
+        : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(
+    element,
+    value,
+  );
+  element.dispatchEvent(
+    new Event(element instanceof HTMLSelectElement ? "change" : "input", {
+      bubbles: true,
+    }),
+  );
+}
+const field = <T extends Element>(label: string) => {
+  const found = document.querySelector<T>(`[aria-label="${label}"]`);
+  if (!found) throw new Error("Missing field: " + label);
+  return found;
+};
+const canvasNodes = () =>
+  Array.from(document.querySelectorAll<HTMLElement>(".react-flow__node"));
+const clickElement = (element: Element) =>
+  element.dispatchEvent(
+    new MouseEvent("click", { bubbles: true, cancelable: true }),
+  );
+/** Connect two nodes through React Flow's click-to-connect on real handles. */
+async function connectHandles(
+  sourceNode: HTMLElement,
+  port: string,
+  targetNode: HTMLElement,
+) {
+  const before = document.querySelectorAll(".react-flow__edge").length;
+  const source = sourceNode.querySelector(
+    `.react-flow__handle.source[data-port="${port}"]`,
+  );
+  const target = targetNode.querySelector(".react-flow__handle.target");
+  if (!source || !target) throw new Error("Missing handle for port " + port);
+  clickElement(source);
+  await pause();
+  clickElement(target);
+  await until(
+    () => document.querySelectorAll(".react-flow__edge").length === before + 1,
+  );
+}
 export async function runSmoke() {
   let pendingCredential: string | null = null;
   try {
@@ -404,6 +462,75 @@ export async function runSmoke() {
     const recovered = recoveredHistory.find((r) => r.id === failedRun.id);
     if (recovered?.recoveries?.length !== 1 || recovered.status !== "succeeded")
       throw new Error("Recovery history not persisted");
+    // Visual IF/ELSE built entirely through the editor UI.
+    buttonNamed("New").click();
+    await until(() => canvasNodes().length === 0);
+    setField(field<HTMLInputElement>("Workflow name"), "UI branch smoke");
+    for (const kind of ["logic.if", "data.set", "data.set"]) {
+      Array.from(document.querySelectorAll<HTMLButtonElement>("button.library"))
+        .find((b) => b.textContent === kind)!
+        .click();
+    }
+    await until(() => canvasNodes().length === 3);
+    const [ifNode, yesNode, noNode] = canvasNodes();
+    const ports = Array.from(
+      ifNode.querySelectorAll<HTMLElement>(".react-flow__handle.source"),
+    ).map((h) => h.dataset.port);
+    if (ports.join(",") !== "true,false,out")
+      throw new Error("logic.if ports missing: " + ports.join(","));
+    if (yesNode.querySelectorAll(".react-flow__handle.source").length !== 1)
+      throw new Error("Plain nodes must expose one output");
+    const configure = async (node: HTMLElement, parameters: unknown) => {
+      clickElement(node);
+      await until(
+        () => !!document.querySelector('[aria-label="Node parameters JSON"]'),
+      );
+      setField(
+        field<HTMLTextAreaElement>("Node parameters JSON"),
+        JSON.stringify(parameters),
+      );
+      await pause();
+      buttonNamed("Apply parameters").click();
+      await until(() => statusText() === "Parameters applied; save to persist");
+    };
+    await configure(ifNode, { left: "go", equals: "go" });
+    await configure(yesNode, { value: "took true branch" });
+    await configure(noNode, { value: "took false branch" });
+    await connectHandles(ifNode, "true", yesNode);
+    await connectHandles(ifNode, "false", noNode);
+    const labels = Array.from(
+      document.querySelectorAll(".react-flow__edge-text"),
+    ).map((t) => t.textContent);
+    if (!labels.includes("true") || !labels.includes("false"))
+      throw new Error("Edge labels missing: " + labels.join(","));
+    buttonNamed("Run workflow").click();
+    await until(() => statusText() === "Execution succeeded");
+    const branchHistory = await invoke<any[]>("engine_call", {
+      method: "runs",
+      payload: {},
+    });
+    const branchRun = branchHistory.find(
+      (r) => r.workflow?.name === "UI branch smoke",
+    );
+    if (!branchRun) throw new Error("UI branch run not recorded");
+    const ifId = ifNode.dataset.id!;
+    const yesId = yesNode.dataset.id!;
+    const noId = noNode.dataset.id!;
+    const savedBranch = await invoke<any>("engine_call", {
+      method: "get",
+      payload: { id: branchRun.workflow_id },
+    });
+    const portTo = (to: string) =>
+      savedBranch.connections.find((c: any) => c.from === ifId && c.to === to)
+        ?.port;
+    if (portTo(yesId) !== "true" || portTo(noId) !== "false")
+      throw new Error("Connection ports were not persisted");
+    if (
+      branchRun.nodes[yesId]?.status !== "succeeded" ||
+      branchRun.nodes[yesId]?.output !== "took true branch" ||
+      branchRun.nodes[noId]?.status !== "skipped"
+    )
+      throw new Error("IF/ELSE execution did not follow the true branch");
     await invoke("smoke_finish", {
       report: {
         passed: true,
@@ -424,6 +551,7 @@ export async function runSmoke() {
           "desktop grants HTTP access, requests a real server, inspects JSON and revokes access",
           "desktop stores disposable native credential, clears input, grants and revokes access; cleanup deletes entry",
           "desktop presents recovery review and resumes failed run with persisted recovery history",
+          "desktop builds IF/ELSE by connecting labelled true/false handles; ports persist and execution takes the true branch while skipping false",
         ],
       },
     });

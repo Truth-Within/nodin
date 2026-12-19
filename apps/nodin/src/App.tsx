@@ -26,6 +26,7 @@ import { HttpPermissionsPanel } from "./components/HttpPermissionsPanel";
 import { FolderPermissionsPanel } from "./components/FolderPermissionsPanel";
 import { ExecutionPanel } from "./components/ExecutionPanel";
 import { EditorActions } from "./components/types";
+import { edgeFromConnection, fromFlow, newNode, toFlow } from "./graph";
 
 export function App() {
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
@@ -65,7 +66,7 @@ export function App() {
     refresh().catch(report);
   }, []);
   const connect = useCallback(
-    (c: Connection) => setEdges((e) => addEdge(c, e)),
+    (c: Connection) => setEdges((e) => addEdge(edgeFromConnection(c), e)),
     [setEdges],
   );
   function newWorkflow() {
@@ -82,73 +83,17 @@ export function App() {
     setDefinitionBase(w);
     setId(w.id);
     setName(w.name);
-    setNodes(
-      w.nodes.map((n, i) => ({
-        id: n.id,
-        position: n.position || { x: 60 + i * 240, y: 120 },
-        data: {
-          label: n.type,
-          kind: n.type,
-          parameters: n.parameters,
-          definition: n,
-        },
-      })),
-    );
-    setEdges(
-      w.connections.map((e, i) => ({
-        id: "e" + i,
-        source: e.from,
-        target: e.to,
-        label: e.port,
-        sourceHandle: null,
-        data: { port: e.port },
-      })),
-    );
+    const flow = toFlow(w);
+    setNodes(flow.nodes);
+    setEdges(flow.edges);
     setSelected(null);
   }
   function add(kind: string) {
     if (!id) setId("wf_" + crypto.randomUUID());
-    const nid = "n_" + crypto.randomUUID();
-    setNodes((ns) => [
-      ...ns,
-      {
-        id: nid,
-        position: {
-          x: 80 + (ns.length % 3) * 240,
-          y: 100 + Math.floor(ns.length / 3) * 140,
-        },
-        data: {
-          label: kind,
-          kind,
-          parameters:
-            kind === "data.set"
-              ? { value: "Hello from nodin" }
-              : kind === "flow.delay"
-                ? { seconds: 1 }
-                : {},
-        },
-      },
-    ]);
+    setNodes((ns) => [...ns, newNode(kind, ns.length)]);
   }
   function definition(): Workflow {
-    return {
-      ...definitionBase,
-      schemaVersion: 1,
-      id,
-      name,
-      nodes: nodes.map((n) => ({
-        ...((n.data.definition as Record<string, unknown>) || {}),
-        id: n.id,
-        type: String(n.data.kind),
-        parameters: n.data.parameters,
-        position: n.position,
-      })),
-      connections: edges.map((e) => ({
-        from: e.source,
-        to: e.target,
-        port: String(e.data?.port || "out"),
-      })),
-    };
+    return fromFlow(definitionBase, id, name, nodes, edges);
   }
   async function save() {
     const result = await rpc<{ version: number }>("save", definition());

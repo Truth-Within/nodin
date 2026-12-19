@@ -9,6 +9,10 @@ import {
   OnEdgesChange,
   OnNodesChange,
 } from "@xyflow/react";
+import { NodinNode } from "./NodinNode";
+
+// Module scope keeps the object identity stable across renders.
+const nodeTypes = { nodin: NodinNode };
 
 type Props = {
   nodes: Node[];
@@ -33,6 +37,7 @@ export function WorkflowCanvas(props: Props) {
     >
       <ReactFlow
         nodes={props.nodes}
+        nodeTypes={nodeTypes}
         edges={props.edges}
         onNodesChange={props.onNodesChange}
         onEdgesChange={props.onEdgesChange}

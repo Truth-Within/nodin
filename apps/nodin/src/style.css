@@ -120,12 +120,109 @@ footer {
   padding: 10px 20px;
   border-top: 1px solid var(--border);
 }
-.react-flow__node-default {
+.nodin-node {
   background: var(--panel);
   color: var(--fg);
-  border-color: var(--border);
-  width: 190px;
-  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  width: 200px;
+  padding: 14px 14px 22px;
+  text-align: center;
+}
+.nodin-node.selected {
+  border-color: #72e6c5;
+  box-shadow: 0 0 0 2px rgba(114, 230, 197, 0.35);
+}
+.nodin-node-kind {
+  font-weight: 600;
+}
+.nodin-node-id {
+  font-size: 10px;
+  color: #8fa6ba;
+  margin-top: 3px;
+}
+.nodin-node-status {
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.nodin-ports {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 4px;
+  display: flex;
+  justify-content: space-evenly;
+  font-size: 10px;
+  pointer-events: none;
+}
+.port-label.port-true,
+.react-flow__edge.port-true .react-flow__edge-text {
+  fill: #4ade80;
+  color: #4ade80;
+}
+.port-label.port-false,
+.react-flow__edge.port-false .react-flow__edge-text {
+  fill: #f87171;
+  color: #f87171;
+}
+.port-label.port-out {
+  color: #8fa6ba;
+}
+.react-flow__handle.port-true {
+  background: #4ade80;
+}
+.react-flow__handle.port-false {
+  background: #f87171;
+}
+.react-flow__handle.port-out {
+  background: #72e6c5;
+}
+.react-flow__edge.port-true .react-flow__edge-path {
+  stroke: #4ade80;
+}
+.react-flow__edge.port-false .react-flow__edge-path {
+  stroke: #f87171;
+}
+/* Run status shown on the canvas for the run selected in the inspector. */
+.status-succeeded {
+  border-color: #4ade80;
+}
+.status-succeeded .nodin-node-status {
+  color: #4ade80;
+}
+.status-failed,
+.status-timed_out {
+  border-color: #f87171;
+}
+.status-failed .nodin-node-status,
+.status-timed_out .nodin-node-status {
+  color: #f87171;
+}
+.status-running {
+  border-color: #60a5fa;
+}
+.status-running .nodin-node-status {
+  color: #60a5fa;
+}
+.status-waiting_approval {
+  border-color: #fbbf24;
+}
+.status-waiting_approval .nodin-node-status {
+  color: #fbbf24;
+}
+.status-skipped,
+.status-cancelled,
+.status-not_run {
+  border-style: dashed;
+  opacity: 0.75;
+}
+.status-skipped .nodin-node-status,
+.status-cancelled .nodin-node-status,
+.status-not_run .nodin-node-status {
+  color: #8fa6ba;
 }
 .react-flow__handle {
   background: #72e6c5;
