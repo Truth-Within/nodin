@@ -228,6 +228,7 @@ impl Engine {
     /// Execute a claimed job. Never fails: the outcome is returned as JSON
     /// and recorded on the job.
     pub async fn execute_claim(&self, claim: Claim) -> Value {
+        tracing::debug!(target: "nodin::jobs", job = %claim.job, run = %claim.run, kind = %claim.kind, "job claimed");
         let lock = match self.lock_run(&claim.run) {
             Ok(lock) => lock,
             Err(_) => {

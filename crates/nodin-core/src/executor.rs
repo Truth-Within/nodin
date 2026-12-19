@@ -331,7 +331,7 @@ impl Engine {
                         r["errorCode"] = json!("budget_exceeded");
                         r["budget"] = b.to_json();
                     }
-                    None => r["error"] = json!(e.to_string()),
+                    None => r["error"] = json!(crate::logging::redact(&e.to_string())),
                 }
             }
             Some(Err(_)) => {
@@ -802,7 +802,7 @@ impl Engine {
             *rec = json!({});
         }
         rec["status"] = json!("failed");
-        rec["error"] = json!(e.to_string());
+        rec["error"] = json!(crate::logging::redact(&e.to_string()));
         rec["retryable"] = json!(retryable);
         if let Some(b) = &over {
             rec["errorCode"] = json!("budget_exceeded");
@@ -823,6 +823,23 @@ impl Engine {
                 ],
             )?;
             return Ok(());
+        }
+        // Unhandled: the run stops, but the failure and its timing are still
+        // recorded as a node event. A budget failure is not checkpointed again
+        // (the checkpoint budget may be what ran out); finish_run writes it.
+        if over.is_none() {
+            self.persist(
+                r,
+                &f.limits,
+                &[
+                    Change::Node(&rec_ptr),
+                    Change::Event(
+                        "node.failed",
+                        Some(nid),
+                        json!({"path": rec_ptr, "handled": false, "retryable": retryable, "durationMs": millis as u64}),
+                    ),
+                ],
+            )?;
         }
         Err(e)
     }

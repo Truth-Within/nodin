@@ -27,6 +27,14 @@ enum Action {
         command: PermissionAction,
     },
     Doctor,
+    /// Show recent structured log lines (redacted JSON).
+    Logs {
+        /// service, cli or desktop.
+        #[arg(long, default_value = "service")]
+        component: String,
+        #[arg(long, default_value_t = 50)]
+        lines: usize,
+    },
     Up {
         #[arg(long)]
         detach: bool,
@@ -397,7 +405,9 @@ enum WorkflowAction {
 #[tokio::main]
 async fn main() {
     if let Err(e) = run().await {
-        eprintln!("{}", json!({"error":e.to_string()}));
+        let message = nodin_core::logging::redact(&e.to_string());
+        tracing::error!(target: "nodin::cli", error = %message, "command failed");
+        eprintln!("{}", json!({ "error": message }));
         std::process::exit(1)
     }
 }
@@ -411,6 +421,15 @@ async fn run() -> Result<()> {
         return Ok(());
     }
     let engine = Engine::open(&root)?.with_actor("cli");
+    let component = match &cli.command {
+        Action::Up { .. }
+        | Action::Serve
+        | Action::Service {
+            command: ServiceAction::Work { .. },
+        } => "service",
+        _ => "cli",
+    };
+    nodin_core::logging::init(&root, component)?;
     let value = match cli.command {
         Action::Credentials { command } => match command {
             CredentialAction::List => json!(engine.credentials()?),
@@ -471,6 +490,12 @@ async fn run() -> Result<()> {
                 json!(engine.audit_events(workflow.as_deref(), limit)?)
             }
         },
+        Action::Logs { component, lines } => {
+            if !["service", "cli", "desktop"].contains(&component.as_str()) {
+                bail!("Unknown log component; use service, cli or desktop")
+            }
+            json!(nodin_core::logging::tail(&root, &component, lines)?)
+        }
         Action::Doctor => {
             let mut report = engine.doctor()?;
             report["product"] = json!("nodin");

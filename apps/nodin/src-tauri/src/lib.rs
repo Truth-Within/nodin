@@ -526,6 +526,12 @@ pub fn run() {
     let engine = Engine::open(nodin_core::home())
         .expect("Cannot open nodin state")
         .with_actor("desktop");
+    if let Err(e) = nodin_core::logging::init(&nodin_core::home(), "desktop") {
+        eprintln!(
+            "Logging unavailable: {}",
+            nodin_core::logging::redact(&e.to_string())
+        );
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(engine)

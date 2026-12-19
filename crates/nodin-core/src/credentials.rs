@@ -52,6 +52,8 @@ impl Engine {
         {
             bail!("Bearer token must contain 1–4096 visible ASCII characters")
         }
+        crate::logging::remember_secret(&secret);
+        tracing::info!(target: "nodin::credentials", credential = %id, replace, "credential stored");
         let engine = self.clone();
         let id = id.to_owned();
         tokio::task::spawn_blocking(move || {
@@ -142,9 +144,10 @@ impl Engine {
                     r.get(0)
                 })
                 .context("Credential access denied; the credential no longer exists")?;
-            Ok(Zeroizing::new(
-                entry(&db, &key)?.get_password().map_err(store_error)?,
-            ))
+            let secret = Zeroizing::new(entry(&db, &key)?.get_password().map_err(store_error)?);
+            crate::logging::remember_secret(&secret);
+            tracing::info!(target: "nodin::credentials", credential = %id, workflow = %workflow.id, "credential used");
+            Ok(secret)
         })
         .await?
     }

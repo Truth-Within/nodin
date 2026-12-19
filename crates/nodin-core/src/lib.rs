@@ -37,6 +37,7 @@ mod filesystem;
 mod grants;
 mod http;
 pub mod jobs;
+pub mod logging;
 pub mod maintenance;
 mod plugins;
 pub mod portable;

@@ -34,6 +34,8 @@ async fn native_store_authenticated_http_and_redaction() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let root = tempfile::tempdir().unwrap();
     let engine = Engine::open(root.path()).unwrap();
+    std::env::set_var("NODIN_LOG", "debug");
+    nodin_core::logging::init(root.path(), "cli").unwrap();
     let secret = SecretString::new(format!("nodin-test-{}", uuid::Uuid::new_v4()));
     engine
         .set_credential("disposable", secret.clone(), false)
@@ -94,6 +96,13 @@ async fn native_store_authenticated_http_and_redaction() {
         assert!(denied.to_string().contains("Credential grant is stale"));
         other.set_credential("disposable", SecretString::new("replacement".into()), true).await?;
         assert!(other.credential_grants()?.is_empty());
+        // LF-13: the stored secret never reaches a log line or run event.
+        tracing::info!(target: "nodin::test", leaked = %secret.as_str(), "deliberate attempt to log the secret");
+        let log = std::fs::read_to_string(root.path().join("logs/cli.log"))?;
+        assert!(log.contains("credential used") && log.contains("deliberate attempt"));
+        assert!(!log.contains(secret.as_str()));
+        let events = serde_json::to_string(&other.run_events(run["id"].as_str().unwrap(), 0, 1000)?)?;
+        assert!(!events.contains(secret.as_str()));
         for name in ["nodin-rust.sqlite","nodin-rust.sqlite-wal"] {
             if let Ok(bytes) = std::fs::read(root.path().join(name)) {
                 assert!(!bytes.windows(secret.len()).any(|w| w==secret.as_bytes()));

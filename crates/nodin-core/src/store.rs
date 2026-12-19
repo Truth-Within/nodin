@@ -381,10 +381,26 @@ impl Engine {
         node: Option<&str>,
         data: &Value,
     ) -> Result<()> {
-        tx.execute(
-            "INSERT INTO run_events(run_id,at,kind,node,trace_id,data) VALUES(?,?,?,?,(SELECT trace_id FROM runs WHERE id=?),?)",
+        // Run events are a sink for LF-13: secrets never reach them.
+        let mut data = data.clone();
+        crate::logging::redact_value(&mut data);
+        let trace: Option<String> = tx.query_row(
+            "INSERT INTO run_events(run_id,at,kind,node,trace_id,data) VALUES(?,?,?,?,(SELECT trace_id FROM runs WHERE id=?),?) RETURNING trace_id",
             params![run, now(), kind, node, run, data.to_string()],
+            |r| r.get(0),
         )?;
+        // Every run event is also a log line (ADR-009), already redacted.
+        let trace = trace.unwrap_or_default();
+        if kind.starts_with("node.") {
+            tracing::debug!(target: "nodin::run", run, trace = %trace, node, event = kind, data = %data);
+        } else if kind.ends_with("failed")
+            || kind.ends_with("interrupted")
+            || kind.ends_with("timed_out")
+        {
+            tracing::warn!(target: "nodin::run", run, trace = %trace, node, event = kind, data = %data);
+        } else {
+            tracing::info!(target: "nodin::run", run, trace = %trace, node, event = kind, data = %data);
+        }
         Ok(())
     }
 

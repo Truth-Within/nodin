@@ -257,6 +257,7 @@ impl Engine {
             .unwrap()
             .execute("DELETE FROM service_control", [])?;
         self.write_service_file()?;
+        tracing::info!(target: "nodin::service", owner = %self.owner(), workers, "service started");
         let mut running: JoinSet<Value> = JoinSet::new();
         let interrupted = Arc::new(AtomicBool::new(false));
         {
@@ -276,18 +277,18 @@ impl Engine {
             while running.try_join_next().is_some() {}
             if now() - last_recovery >= (self.lease_seconds / 3.0).min(5.0) {
                 if let Err(e) = self.recover_orphans() {
-                    eprintln!("Orphan recovery failed: {e}");
+                    service_warning("Orphan recovery failed", &e);
                 }
                 last_recovery = now();
             }
             if now() - last_sweep >= 3600.0 {
                 if let Err(e) = self.retention_sweep() {
-                    eprintln!("Retention sweep failed: {e}");
+                    service_warning("Retention sweep failed", &e);
                 }
                 last_sweep = now();
             }
             if let Err(e) = self.fire_due_wakeups() {
-                eprintln!("Wakeup processing failed: {e}");
+                service_warning("Wakeup processing failed", &e);
             }
             while running.len() < workers.max(1) {
                 match self.claim_next() {
@@ -297,7 +298,7 @@ impl Engine {
                     }
                     Ok(None) => break,
                     Err(e) => {
-                        eprintln!("Job claim failed: {e}");
+                        service_warning("Job claim failed", &e);
                         break;
                     }
                 }
@@ -326,6 +327,7 @@ impl Engine {
             .lock()
             .unwrap()
             .execute("DELETE FROM service_control", [])?;
+        tracing::info!(target: "nodin::service", ok = result.is_ok(), "service stopped");
         result
     }
 
@@ -372,4 +374,10 @@ impl Engine {
             "notice": if running { Value::Null } else { json!("Background service not running. Runs execute in the client that starts them and stop when it closes. Schedules and timer waits are inactive.") },
         }))
     }
+}
+
+/// A background failure of the service loop: logged (redacted) and echoed to stderr.
+fn service_warning(context: &str, e: &anyhow::Error) {
+    tracing::warn!(target: "nodin::service", error = %e, "{context}");
+    eprintln!("{context}: {}", crate::logging::redact(&e.to_string()));
 }
