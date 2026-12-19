@@ -26,7 +26,15 @@ import { HttpPermissionsPanel } from "./components/HttpPermissionsPanel";
 import { FolderPermissionsPanel } from "./components/FolderPermissionsPanel";
 import { ExecutionPanel } from "./components/ExecutionPanel";
 import { EditorActions } from "./components/types";
-import { edgeFromConnection, fromFlow, newNode, toFlow } from "./graph";
+import { WorkflowSettings } from "./components/WorkflowSettings";
+import {
+  edgeFromConnection,
+  FlowNode,
+  fromFlow,
+  newNode,
+  Retry,
+  toFlow,
+} from "./graph";
 
 export function App() {
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
@@ -46,7 +54,6 @@ export function App() {
   const [fileGrants, setFileGrants] = useState<FileGrant[]>([]);
   const [plugins, setPlugins] = useState<PluginSummary[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
-  const [config, setConfig] = useState("{}");
   const [message, setMessage] = useState("Ready");
   const [runs, setRuns] = useState<Run[]>([]);
   const [busy, setBusy] = useState(false);
@@ -113,19 +120,18 @@ export function App() {
       setBusy(false);
     }
   }
-  function applyParameters() {
-    try {
-      const parameters = JSON.parse(config);
-      setNodes((ns) =>
-        ns.map((n) =>
-          n.id === selected ? { ...n, data: { ...n.data, parameters } } : n,
-        ),
-      );
-      setMessage("Parameters applied; save to persist");
-    } catch (e) {
-      report(e);
-    }
+  function updateSelected(
+    change: (data: FlowNode["data"]) => FlowNode["data"],
+  ) {
+    setNodes((ns) =>
+      ns.map((n) =>
+        n.id === selected
+          ? { ...n, data: change(n.data as FlowNode["data"]) }
+          : n,
+      ),
+    );
   }
+  const settings = (definitionBase.settings as Record<string, unknown>) || {};
   const actions: EditorActions = {
     workflowId: id,
     busy,
@@ -164,21 +170,29 @@ export function App() {
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={connect}
-          onSelectNode={(n) => {
-            setSelected(n.id);
-            setConfig(JSON.stringify(n.data.parameters, null, 2));
-          }}
+          onSelectNode={(n) => setSelected(n.id)}
           onDropKind={(kind) => {
             if (library.includes(kind)) add(kind);
           }}
           light={light}
         />
         <aside className="inspector">
+          <WorkflowSettings
+            settings={settings}
+            onChange={(next) =>
+              setDefinitionBase({ ...definitionBase, settings: next })
+            }
+          />
           <NodeInspector
-            node={nodes.find((n) => n.id === selected)}
-            config={config}
-            onConfigChange={setConfig}
-            onApply={applyParameters}
+            node={nodes.find((n) => n.id === selected) as FlowNode | undefined}
+            credentials={credentials}
+            onParametersChange={(parameters) =>
+              updateSelected((d) => ({ ...d, parameters }))
+            }
+            onRetryChange={(retry: Retry) =>
+              updateSelected((d) => ({ ...d, retry }))
+            }
+            notify={setMessage}
           />
           <CredentialsPanel
             actions={actions}

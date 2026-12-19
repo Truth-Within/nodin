@@ -229,3 +229,80 @@ footer {
   width: 11px;
   height: 11px;
 }
+.form {
+  margin: 12px 0;
+}
+details > summary {
+  cursor: pointer;
+  padding: 6px 0;
+  font-weight: 600;
+}
+.field {
+  margin: 10px 0;
+}
+.field label {
+  display: block;
+  font-size: 12px;
+  margin-bottom: 4px;
+  color: var(--fg);
+}
+.field-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.field-row label {
+  margin: 0;
+}
+.field-row select {
+  width: auto;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+.field input,
+.field select,
+.field textarea {
+  width: 100%;
+}
+textarea.short {
+  height: 90px;
+}
+.field-hint {
+  color: #8fa6ba;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.field-error {
+  color: #f87171;
+  font-size: 12px;
+  margin: 4px 0;
+}
+[aria-invalid="true"] {
+  border-color: #f87171;
+}
+label.check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+  margin: 8px 0;
+}
+label.check input {
+  width: auto;
+}
+.node-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.node-heading code {
+  font-size: 11px;
+  color: #8fa6ba;
+  overflow-wrap: anywhere;
+}
+:focus-visible {
+  outline: 2px solid #72e6c5;
+  outline-offset: 1px;
+}

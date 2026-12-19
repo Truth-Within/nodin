@@ -1,0 +1,235 @@
+// Typed parameter forms per built-in node type. Forms only edit the keys
+// they know about and preserve any other parameter. Validation and
+// execution rules remain in the Rust engine.
+import {
+  Hint,
+  NumberField,
+  SelectField,
+  TextField,
+  ValueField,
+} from "./fields";
+
+type Params = Record<string, unknown>;
+type Props = {
+  kind: string;
+  parameters: unknown;
+  credentials: { id: string }[];
+  onChange: (parameters: Params) => void;
+};
+
+const HTTP_METHODS = [
+  "GET",
+  "HEAD",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "OPTIONS",
+];
+
+/** Node types with a typed form; others use the Advanced JSON editor. */
+export function hasForm(kind: string): boolean {
+  return (
+    [
+      "trigger.manual",
+      "data.identity",
+      "flow.approval",
+      "data.set",
+      "data.map",
+      "logic.if",
+      "flow.delay",
+      "flow.fail",
+      "http.request",
+    ].includes(kind) || kind.startsWith("file.")
+  );
+}
+
+export function NodeForm({ kind, parameters, credentials, onChange }: Props) {
+  const p: Params =
+    parameters && typeof parameters === "object" && !Array.isArray(parameters)
+      ? (parameters as Params)
+      : {};
+  const set = (key: string, value: unknown) => {
+    const next = { ...p };
+    if (value === undefined) delete next[key];
+    else next[key] = value;
+    onChange(next);
+  };
+  switch (kind) {
+    case "trigger.manual":
+    case "data.identity":
+      return <Hint>No parameters. Passes its input through unchanged.</Hint>;
+    case "flow.approval":
+      return (
+        <Hint>
+          No parameters. Execution pauses here until someone approves it in the
+          execution inspector or with <code>n3n runs approve</code>.
+        </Hint>
+      );
+    case "data.set":
+      return (
+        <>
+          <ValueField
+            label="Value"
+            value={p.value}
+            onChange={(v) => set("value", v)}
+          />
+          <Hint>
+            Text such as <code>{"{{input.name}}"}</code> is replaced with the
+            referenced value when the whole field is a reference.
+          </Hint>
+        </>
+      );
+    case "data.map":
+      return (
+        <>
+          <ValueField
+            label="Items"
+            value={p.items}
+            defaultMode="json"
+            onChange={(v) => set("items", v)}
+          />
+          <ValueField
+            label="Template"
+            value={p.template}
+            defaultMode="json"
+            onChange={(v) => set("template", v)}
+          />
+          <Hint>
+            Items must resolve to an array (at most 10,000 entries). The
+            template is applied to each entry; use{" "}
+            <code>{"{{item.field}}"}</code> references.
+          </Hint>
+        </>
+      );
+    case "logic.if":
+      return (
+        <>
+          <ValueField
+            label="Left value"
+            value={p.left}
+            onChange={(v) => set("left", v)}
+          />
+          <ValueField
+            label="Equals"
+            value={p.equals}
+            onChange={(v) => set("equals", v)}
+          />
+          <Hint>
+            Follows the <strong>true</strong> output when both values are
+            exactly equal (JSON equality), otherwise <strong>false</strong>. The{" "}
+            <strong>always</strong> output receives the result either way.
+          </Hint>
+        </>
+      );
+    case "flow.delay":
+      return (
+        <NumberField
+          label="Delay seconds"
+          value={p.seconds}
+          min={0}
+          max={86400}
+          onChange={(v) => set("seconds", v)}
+        />
+      );
+    case "flow.fail":
+      return (
+        <TextField
+          label="Failure message"
+          value={p.message}
+          placeholder="Requested failure"
+          onChange={(v) => set("message", v || undefined)}
+        />
+      );
+    case "http.request":
+      return (
+        <>
+          <TextField
+            label="URL"
+            value={p.url}
+            placeholder="https://service.example/api"
+            onChange={(v) => set("url", v)}
+          />
+          <SelectField
+            label="Method"
+            value={typeof p.method === "string" ? p.method : "GET"}
+            options={HTTP_METHODS.map((m) => ({ value: m, label: m }))}
+            onChange={(v) => set("method", v)}
+          />
+          <NumberField
+            label="Request timeout seconds"
+            value={p.timeout}
+            min={0.01}
+            max={300}
+            placeholder="30"
+            onChange={(v) => set("timeout", v)}
+          />
+          <SelectField
+            label="Bearer credential"
+            value={typeof p.credential === "string" ? p.credential : ""}
+            options={[
+              { value: "", label: "None" },
+              ...credentials.map((c) => ({ value: c.id, label: c.id })),
+              ...(typeof p.credential === "string" &&
+              !credentials.some((c) => c.id === p.credential)
+                ? [{ value: p.credential, label: `${p.credential} (missing)` }]
+                : []),
+            ]}
+            onChange={(v) => set("credential", v || undefined)}
+          />
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={"json" in p}
+              onChange={(e) => set("json", e.target.checked ? {} : undefined)}
+            />
+            Send a JSON request body
+          </label>
+          {"json" in p && (
+            <ValueField
+              label="JSON body"
+              value={p.json}
+              defaultMode="json"
+              onChange={(v) => set("json", v)}
+            />
+          )}
+          <Hint>
+            Requires an HTTP grant for this origin and method (Access tab), and
+            a separate credential grant when a credential is selected.
+          </Hint>
+        </>
+      );
+    default:
+      if (kind.startsWith("file.")) {
+        return (
+          <>
+            <TextField
+              label={kind === "file.list" ? "Folder path" : "Relative path"}
+              value={p.path}
+              placeholder={kind === "file.list" ? "." : "notes/output.txt"}
+              onChange={(v) => set("path", v)}
+            />
+            {kind === "file.create" && (
+              <TextField
+                label="File text"
+                value={p.text}
+                multiline
+                onChange={(v) => set("text", v)}
+              />
+            )}
+            <Hint>
+              Paths are relative to the folder granted to this workflow (Access
+              tab).{" "}
+              {kind === "file.create" &&
+                "Existing files are never overwritten."}
+            </Hint>
+          </>
+        );
+      }
+      return (
+        <Hint>
+          This node type has no form. Use the Advanced JSON editor below.
+        </Hint>
+      );
+  }
+}

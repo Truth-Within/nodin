@@ -40,6 +40,17 @@ const field = <T extends Element>(label: string) => {
   if (!found) throw new Error("Missing field: " + label);
   return found;
 };
+/** Control associated with a visible <label> inside the right-hand panel. */
+const labelled = <T extends HTMLElement>(text: string) => {
+  const label = Array.from(
+    document.querySelectorAll<HTMLLabelElement>(".inspector label"),
+  ).find((l) => l.textContent?.trim() === text);
+  const control = label?.htmlFor
+    ? document.getElementById(label.htmlFor)
+    : null;
+  if (!control) throw new Error("Missing labelled control: " + text);
+  return control as T;
+};
 const canvasNodes = () =>
   Array.from(document.querySelectorAll<HTMLElement>(".react-flow__node"));
 const clickElement = (element: Element) =>
@@ -493,8 +504,39 @@ export async function runSmoke() {
       buttonNamed("Apply parameters").click();
       await until(() => statusText() === "Parameters applied; save to persist");
     };
-    await configure(ifNode, { left: "go", equals: "go" });
-    await configure(yesNode, { value: "took true branch" });
+    // Typed forms: logic.if and the true branch are configured through forms.
+    clickElement(ifNode);
+    await until(() => {
+      try {
+        return !!labelled("Left value");
+      } catch {
+        return false;
+      }
+    });
+    setField(labelled<HTMLInputElement>("Left value"), "go");
+    setField(labelled<HTMLInputElement>("Equals"), "go");
+    clickElement(yesNode);
+    await until(() => {
+      try {
+        return labelled<HTMLInputElement>("Value").value === "Hello from nodin";
+      } catch {
+        return false;
+      }
+    });
+    setField(labelled<HTMLInputElement>("Value"), "took true branch");
+    // Retry policy and workflow timeout controls.
+    setField(labelled<HTMLInputElement>("Attempts"), "2");
+    setField(labelled<HTMLInputElement>("Backoff seconds"), "0.1");
+    setField(labelled<HTMLInputElement>("Workflow timeout seconds"), "45");
+    // Advanced JSON: invalid input is explained and changes nothing.
+    clickElement(noNode);
+    await pause();
+    setField(field<HTMLTextAreaElement>("Node parameters JSON"), "{not json");
+    await pause();
+    buttonNamed("Apply parameters").click();
+    await until(() => statusText().startsWith("Parameters were not changed"));
+    if (!document.querySelector('.inspector [role="alert"]'))
+      throw new Error("Invalid JSON error was not shown inline");
     await configure(noNode, { value: "took false branch" });
     await connectHandles(ifNode, "true", yesNode);
     await connectHandles(ifNode, "false", noNode);
@@ -525,6 +567,22 @@ export async function runSmoke() {
         ?.port;
     if (portTo(yesId) !== "true" || portTo(noId) !== "false")
       throw new Error("Connection ports were not persisted");
+    const savedNode = (nid: string) =>
+      savedBranch.nodes.find((n: any) => n.id === nid);
+    if (
+      savedNode(ifId)?.parameters?.left !== "go" ||
+      savedNode(ifId)?.parameters?.equals !== "go"
+    )
+      throw new Error("Typed logic.if form values were not saved");
+    if (
+      savedNode(yesId)?.retry?.attempts !== 2 ||
+      savedNode(yesId)?.retry?.backoff !== 0.1
+    )
+      throw new Error("Retry policy controls were not saved");
+    if (savedBranch.settings?.timeout !== 45)
+      throw new Error("Workflow timeout control was not saved");
+    if (savedNode(noId)?.parameters?.value !== "took false branch")
+      throw new Error("Advanced JSON parameters were not saved");
     if (
       branchRun.nodes[yesId]?.status !== "succeeded" ||
       branchRun.nodes[yesId]?.output !== "took true branch" ||
@@ -552,6 +610,7 @@ export async function runSmoke() {
           "desktop stores disposable native credential, clears input, grants and revokes access; cleanup deletes entry",
           "desktop presents recovery review and resumes failed run with persisted recovery history",
           "desktop builds IF/ELSE by connecting labelled true/false handles; ports persist and execution takes the true branch while skipping false",
+          "typed forms configure logic.if and data.set; retry attempts/backoff and workflow timeout controls persist; invalid Advanced JSON is explained inline and changes nothing",
         ],
       },
     });
