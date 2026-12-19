@@ -80,25 +80,52 @@ enum CredentialAction {
 }
 #[derive(Subcommand)]
 enum PermissionAction {
+    /// Grant HTTP access to one origin. A workflow may hold grants for several origins.
     GrantHttp {
         id: String,
         origin: String,
         #[arg(long, value_delimiter = ',', default_value = "GET")]
         methods: Vec<String>,
     },
+    /// Revoke HTTP grants of a workflow (all origins unless --origin is given).
     RevokeHttp {
         id: String,
+        #[arg(long)]
+        origin: Option<String>,
     },
+    /// List HTTP grants.
     HttpList,
+    /// List folder grants.
     List,
+    /// Grant a folder. File nodes choose it with the `folder` parameter
+    /// (nodes without one use the alias `default`). Write access is explicit.
     GrantFiles {
         id: String,
         root: PathBuf,
         #[arg(long)]
         write: bool,
+        #[arg(long, default_value = "default")]
+        alias: String,
     },
+    /// Revoke folder grants of a workflow (all aliases unless --alias is given).
     RevokeFiles {
         id: String,
+        #[arg(long)]
+        alias: Option<String>,
+    },
+    /// List every grant with its id, capability, scope and state.
+    Grants {
+        /// Only grants of this workflow.
+        workflow: Option<String>,
+    },
+    /// Revoke one grant by id (see `permissions grants`).
+    Revoke { grant: String },
+    /// Show the append-only audit log, newest first.
+    Audit {
+        #[arg(long)]
+        workflow: Option<String>,
+        #[arg(long, default_value_t = 100)]
+        limit: usize,
     },
 }
 #[derive(Subcommand)]
@@ -186,7 +213,7 @@ async fn main() {
 async fn run() -> Result<()> {
     let cli = Cli::parse();
     let root = cli.home.unwrap_or_else(nodin_core::home);
-    let engine = Engine::open(&root)?;
+    let engine = Engine::open(&root)?.with_actor("cli");
     let value = match cli.command {
         Action::Credentials { command } => match command {
             CredentialAction::List => json!(engine.credentials()?),
@@ -227,16 +254,41 @@ async fn run() -> Result<()> {
                 origin,
                 methods,
             } => engine.grant_http(&id, &origin, &methods)?,
-            PermissionAction::RevokeHttp { id } => engine.revoke_http(&id)?,
+            PermissionAction::RevokeHttp { id, origin } => {
+                engine.revoke_http_origin(&id, origin.as_deref())?
+            }
             PermissionAction::HttpList => json!(engine.http_grants()?),
             PermissionAction::List => json!(engine.file_grants()?),
-            PermissionAction::GrantFiles { id, root, write } => {
-                engine.grant_files(&id, &root, write)?
+            PermissionAction::GrantFiles {
+                id,
+                root,
+                write,
+                alias,
+            } => engine.grant_folder(&id, &alias, &root, write)?,
+            PermissionAction::RevokeFiles { id, alias } => {
+                engine.revoke_folder(&id, alias.as_deref())?
             }
-            PermissionAction::RevokeFiles { id } => engine.revoke_files(&id)?,
+            PermissionAction::Grants { workflow } => json!(engine.grants(workflow.as_deref())?),
+            PermissionAction::Revoke { grant } => engine.revoke_grant(&grant)?,
+            PermissionAction::Audit { workflow, limit } => {
+                json!(engine.audit_events(workflow.as_deref(), limit)?)
+            }
         },
         Action::Doctor => {
-            json!({"product":"nodin","architecture":"NodusWithin","version":env!("CARGO_PKG_VERSION"),"engine":"Rust/Tokio","database":root.join("nodin-rust.sqlite"),"platform":std::env::consts::OS,"cpu":std::env::consts::ARCH,"nodeRequired":false})
+            let mut report = engine.doctor()?;
+            report["product"] = json!("nodin");
+            report["architecture"] = json!("NodusWithin");
+            report["version"] = json!(env!("CARGO_PKG_VERSION"));
+            report["engine"] = json!("Rust/Tokio");
+            report["database"] = json!(root.join("nodin-rust.sqlite"));
+            report["platform"] = json!(std::env::consts::OS);
+            report["cpu"] = json!(std::env::consts::ARCH);
+            report["nodeRequired"] = json!(false);
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            if report["ok"] != true {
+                std::process::exit(3)
+            }
+            return Ok(());
         }
         Action::Workflow { command } => match command {
             WorkflowAction::List => json!(engine.list()?),

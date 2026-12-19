@@ -31,23 +31,23 @@
 | ADR-002 | Third-party code runtime | WebAssembly components first; separately granted process runner; no in-process scripting | Before C (direction), I (build) | Approved 2026-12-19 | Approved; not started |
 | ADR-003 | Run storage model | Normalized `runs`, `node_runs` and snapshots, plus content-addressed blobs; JSON views stay compatible | Before H1 | Approved 2026-12-19 | Approved; not started |
 | ADR-004 | Executor ownership | Local per-user service owns execution, with an in-process fallback that claims through the same leases | Before H1 | Approved 2026-12-19 | Approved; not started |
-| ADR-005 | Grant model | Capability-bound grants: multiple grants per workflow, canonical capability fingerprints, migration that keeps or narrows scope | Before B.1 | Approved 2026-12-19 | Approved; not started |
-| ADR-006 | Desktop IPC surface | Scoped commands per capability plus native confirmations owned by Rust | B.1 (confirmations), C (scoping) | Approved 2026-12-19 | Approved; not started |
+| ADR-005 | Grant model | Capability-bound grants: multiple grants per workflow, canonical capability fingerprints, migration that keeps or narrows scope | Before B.1 | Approved 2026-12-19 | Implemented in B.1 (schema 7); registry-declared capabilities in C |
+| ADR-006 | Desktop IPC surface | Scoped commands per capability plus native confirmations owned by Rust | B.1 (confirmations), C (scoping) | Approved 2026-12-19 | Step 1 implemented in B.1 (native confirmations for granting and deleting); scoping in C |
 | ADR-007 | Expression language | Spike against written criteria in D, then choose | During D | Approved 2026-12-19 | Approved; not started |
 | ADR-008 | Keyring 4 migration | Separate task in or after J1, with a test that reads back existing entries | J1 or later | Approved 2026-12-19 | Approved; not started |
 | ADR-009 | Tracing foundation placement | Minimal tracing in H1; advanced observability in K | Before H1 | Approved 2026-12-19 | Approved; not started |
 | ADR-010 | Who owns durable waits | D owns semantics and state, H1 owns durable timing infrastructure, E owns event sources | Before D | Approved 2026-12-19 | Approved; not started |
 | ADR-011 | Product maturity tiers | Three tiers (local-first, headless server, distributed). Distributed is optional and not needed for local-first maturity | Now (roadmap approval) | Approved 2026-12-19 | Approved; not started |
 | ADR-012 | AI data-sharing policy | Data classification plus provider trust levels plus an explicit `ai.send` authorization | Before G | Approved 2026-12-19 | Approved; not started |
-| ADR-013 | Database ownership and migrations | Service is the only writer when running; transactional, version-gated migrations with automatic pre-migration backup | Before H1 | Approved 2026-12-19 | Approved; not started |
+| ADR-013 | Database ownership and migrations | Service is the only writer when running; transactional, version-gated migrations with automatic pre-migration backup | Before H1 | Approved 2026-12-19 | Version gate, pre-migration backup and transactional migration implemented in B.1; single writer in H1 |
 | ADR-014 | Blob store | SHA-256 content-addressed files with write-then-rename, verified on read, garbage-collected by reference | Before H1 | Approved 2026-12-19 | Approved; not started |
 | ADR-015 | Plugin signing and trust store | ed25519 publisher keys, local trust store, local revocation list | Before C | Approved 2026-12-19 | Approved; not started |
 | ADR-016 | Network egress and DNS controls | Resolve, check, then connect; block non-public addresses unless a grant names them explicitly | Before F | Approved 2026-12-19 | Approved; not started |
 | ADR-017 | Portable workflow format and credential references | Versioned export; credentials referenced by alias and type and never exported; grants never exported | C (format), M (import mapping) | Approved 2026-12-19 | Approved; not started |
 | ADR-018 | Server-mode API and authentication | Optional headless server with token or OIDC authentication; desktop stays single-user | Before N1 | Approved 2026-12-19 | Approved; not started |
 | ADR-019 | Local vector store | Choose after a licence and security review in G | During G | Approved 2026-12-19 | Approved; not started |
-| ADR-020 | Cross-platform desktop UI testing | Run the existing in-app smoke suite in CI first; WebDriver optional later | B.1 | Approved 2026-12-19 | Approved; not started |
-| ADR-021 | Milestone sequence adjustment | Move the headless server part of N (N1) ahead of J2; run release signing as an independent track | Now (roadmap approval) | Approved 2026-12-19 | Approved; not started |
+| ADR-020 | Cross-platform desktop UI testing | Run the existing in-app smoke suite in CI first; WebDriver optional later | B.1 | Approved 2026-12-19 | Implemented in B.1: smoke suite in CI on four targets |
+| ADR-021 | Milestone sequence adjustment | Move the headless server part of N (N1) ahead of J2; run release signing as an independent track | Now (roadmap approval) | Approved 2026-12-19 | Adopted: the roadmap follows the adjusted sequence |
 | ADR-022 | Plugin SDK licensing and distribution | Owner decision; the repository is currently proprietary | Before C publishes the SDK | Required (business) | Open |
 | ADR-023 | Supply-chain controls | `cargo-deny` (sources and licences) and SBOM in C; release attestations in the signing track | C, signing track | Approved 2026-12-19 | Approved; not started |
 

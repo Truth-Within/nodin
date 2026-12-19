@@ -9,6 +9,9 @@ import {
 } from "@xyflow/react";
 import {
   rpc,
+  confirmed,
+  isCancelled,
+  reportUnsaved,
   CredentialGrant,
   FileGrant,
   HttpGrant,
@@ -164,30 +167,55 @@ export function App() {
     setMessage("Saved version " + result.version);
     await refresh();
   }
-  function requestDelete() {
+  /** Deletion is confirmed in a native dialog owned by Rust (ADR-006). */
+  async function requestDelete() {
     const target = { id, name };
-    setConfirm({
-      title: `Delete workflow "${target.name}"?`,
-      body: "This removes the workflow, its version history, its schedule and every folder, HTTP and credential grant it holds. Execution history is kept for review. This cannot be undone.",
-      confirmLabel: "Delete workflow",
-      danger: true,
-      onConfirm: async () => {
-        try {
-          const r = await rpc<{
-            versionsRemoved: number;
-            grantsRevoked: { files: number; http: number; credentials: number };
-            runsRetained: number;
-          }>("delete", { id: target.id });
-          const g = r.grantsRevoked;
-          resetEditor(
-            `Deleted "${target.name}": ${r.versionsRemoved} version(s) removed; grants revoked (folders ${g.files}, HTTP ${g.http}, credentials ${g.credentials}); ${r.runsRetained} execution(s) kept`,
-          );
-          await refresh();
-        } catch (e) {
-          report(e);
-        }
-      },
-    });
+    try {
+      const r = await confirmed.deleteWorkflow<{
+        versionsRemoved: number;
+        grantsRevoked: { files: number; http: number; credentials: number };
+        runsRetained: number;
+      }>(target.id);
+      if (isCancelled(r)) {
+        setMessage(`"${target.name}" was not deleted`);
+        return;
+      }
+      const g = r.grantsRevoked;
+      resetEditor(
+        `Deleted "${target.name}": ${r.versionsRemoved} version(s) removed; grants revoked (folders ${g.files}, HTTP ${g.http}, credentials ${g.credentials}); ${r.runsRetained} execution(s) kept`,
+      );
+      await refresh();
+    } catch (e) {
+      report(e);
+    }
+  }
+  /**
+   * Ask before the Delete/Backspace key removes nodes that still have
+   * connections; deleting loose nodes or single connections needs no prompt.
+   */
+  function confirmCanvasDelete({
+    nodes: doomed,
+  }: {
+    nodes: Node[];
+    edges: Edge[];
+  }): Promise<boolean> {
+    const ids = new Set(doomed.map((n) => n.id));
+    const linked = edges.filter((e) => ids.has(e.source) || ids.has(e.target));
+    if (doomed.length === 0 || linked.length === 0)
+      return Promise.resolve(true);
+    return new Promise((resolve) =>
+      setConfirm({
+        title:
+          doomed.length === 1
+            ? `Delete node "${doomed[0].id}"?`
+            : `Delete ${doomed.length} nodes?`,
+        body: `This also removes ${linked.length} connection${linked.length === 1 ? "" : "s"}. Unsaved deletions can be undone by reopening the workflow without saving.`,
+        confirmLabel: "Delete",
+        danger: true,
+        onConfirm: () => resolve(true),
+        onCancel: () => resolve(false),
+      }),
+    );
   }
   async function execute() {
     setBusy(true);
@@ -217,6 +245,30 @@ export function App() {
   }
   const settings = (definitionBase.settings as Record<string, unknown>) || {};
   const dirty = fingerprint(definition()) !== baseline;
+  // The native close and quit guard asks before unsaved edits are lost.
+  useEffect(() => {
+    reportUnsaved(dirty, name);
+  }, [dirty, name]);
+  // Live refresh: poll execution history while any execution is active.
+  const active = runs.some(
+    (r) => r.status === "running" || r.status === "waiting_approval",
+  );
+  useEffect(() => {
+    if (!active && !busy) return;
+    const timer = setInterval(() => {
+      rpc<Run[]>("runs")
+        .then((latest) => {
+          setRuns(latest);
+          setInspected((current) =>
+            current
+              ? (latest.find((r) => r.id === current.id) ?? current)
+              : current,
+          );
+        })
+        .catch(() => {});
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [active, busy]);
   const saved = workflows.some((w) => w.id === id);
   const statuses = runNodeStatuses(inspected, id);
   // Display-only copies: run statuses never enter the edited definition.
@@ -289,6 +341,7 @@ export function App() {
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={connect}
+          onBeforeDelete={confirmCanvasDelete}
           onSelectNode={(n) => setSelected(n.id)}
           onDropKind={(kind) => {
             if (library.includes(kind)) add(kind);

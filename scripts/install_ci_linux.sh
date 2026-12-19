@@ -14,4 +14,4 @@ for source in /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources; do
 done
 options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
 sudo apt-get "${options[@]}" update
-sudo env DEBIAN_FRONTEND=noninteractive apt-get "${options[@]}" install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+sudo env DEBIAN_FRONTEND=noninteractive apt-get "${options[@]}" install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb dbus-x11 gnome-keyring

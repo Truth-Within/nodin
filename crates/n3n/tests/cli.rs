@@ -395,3 +395,128 @@ fn workflow_delete_requires_confirmation_and_keeps_history() {
         .status
         .success());
 }
+
+#[test]
+fn several_grants_are_listed_revoked_by_id_and_audited() {
+    let dir = tempfile::tempdir().unwrap();
+    let inbox = tempfile::tempdir().unwrap();
+    let outbox = tempfile::tempdir().unwrap();
+    let path = dir.path().join("multi.json");
+    std::fs::write(
+        &path,
+        r#"{"schemaVersion":1,"id":"multi","name":"Multi","nodes":[
+        {"id":"r","type":"file.read","parameters":{"folder":"inbox","path":"a.txt"}},
+        {"id":"w","type":"file.create","parameters":{"folder":"outbox","path":"b.txt","text":"x"}},
+        {"id":"h","type":"http.request","parameters":{"url":"http://127.0.0.1:1/"}}]}"#,
+    )
+    .unwrap();
+    let call = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_n3n"))
+            .arg("--home")
+            .arg(dir.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let json = |args: &[&str]| -> serde_json::Value {
+        let out = call(args);
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    json(&["workflow", "import", path.to_str().unwrap()]);
+    json(&[
+        "permissions",
+        "grant-files",
+        "multi",
+        inbox.path().to_str().unwrap(),
+        "--alias",
+        "inbox",
+    ]);
+    let out = json(&[
+        "permissions",
+        "grant-files",
+        "multi",
+        outbox.path().to_str().unwrap(),
+        "--alias",
+        "outbox",
+        "--write",
+    ]);
+    assert_eq!(out["capability"], "fs.write");
+    json(&["permissions", "grant-http", "multi", "http://127.0.0.1:1"]);
+    let grants = json(&["permissions", "grants", "multi"]);
+    assert_eq!(grants.as_array().unwrap().len(), 3);
+    assert!(grants
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|g| g["state"] == "valid"));
+    let outbox_id = grants
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["alias"] == "outbox")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    json(&["permissions", "revoke", &outbox_id]);
+    assert!(!call(&["permissions", "revoke", &outbox_id])
+        .status
+        .success());
+    let folders = json(&["permissions", "list"]);
+    assert_eq!(folders.as_array().unwrap().len(), 1);
+    assert_eq!(folders[0]["alias"], "inbox");
+    let audit = json(&["permissions", "audit", "--workflow", "multi"]);
+    assert_eq!(audit[0]["action"], "grant.revoked");
+    assert_eq!(audit[0]["actor"], "cli");
+    json(&["permissions", "revoke-files", "multi", "--alias", "inbox"]);
+    json(&[
+        "permissions",
+        "revoke-http",
+        "multi",
+        "--origin",
+        "http://127.0.0.1:1",
+    ]);
+    assert_eq!(json(&["permissions", "grants"]), serde_json::json!([]));
+}
+
+#[test]
+fn doctor_reports_integrity_schema_and_refuses_newer_databases() {
+    let dir = tempfile::tempdir().unwrap();
+    let call = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_n3n"))
+            .arg("--home")
+            .arg(dir.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let out = call(&["doctor"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["ok"], true);
+    let checks = report["checks"].as_array().unwrap();
+    let find = |name: &str| checks.iter().find(|c| c["check"] == name).unwrap().clone();
+    assert_eq!(find("database_integrity")["status"], "pass");
+    assert_eq!(
+        find("schema_version")["detail"]["database"],
+        nodin_core::SCHEMA_VERSION
+    );
+    // The credential store may be absent on CI runners: that is a warning, never a failure.
+    assert_ne!(find("credential_store")["status"], "fail");
+    rusqlite::Connection::open(dir.path().join("nodin-rust.sqlite"))
+        .unwrap()
+        .execute("INSERT INTO migrations VALUES(999)", [])
+        .unwrap();
+    let out = call(&["doctor"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("newer than this binary supports"));
+}

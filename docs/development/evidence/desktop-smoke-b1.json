@@ -1,0 +1,174 @@
+{
+  "checks": [
+    "native window rendered React Flow",
+    "CLI workflow loaded through Tauri IPC",
+    "UI run clicked",
+    "Rust execution succeeded",
+    "shared SQLite history inspected",
+    "approval button resumes persisted checkpoint",
+    "desktop installs declarative plugin and refreshes node library",
+    "installed plugin executes through shared Rust engine",
+    "desktop removes plugin and refreshes node library",
+    "desktop cancels waiting execution and persists cancelled status",
+    "desktop grants a folder, creates a file, and revokes access",
+    "desktop grants HTTP access, requests a real server, inspects JSON and revokes access",
+    "desktop stores disposable native credential, clears input, grants and revokes access; cleanup deletes entry",
+    "desktop presents recovery review and resumes failed run with persisted recovery history",
+    "desktop builds IF/ELSE by connecting labelled true/false handles; ports persist and execution takes the true branch while skipping false",
+    "typed forms configure logic.if and data.set; retry attempts/backoff and workflow timeout controls persist; invalid Advanced JSON is explained inline and changes nothing",
+    "execution inspector colours the canvas only for the edited workflow, lists node details read-only, and inspecting never changes the workflow",
+    "inspector approves and cancels a waiting execution",
+    "unsaved edits prompt before New or opening another workflow; Keep editing preserves them, Discard replaces them",
+    "save validates through the engine first: an invalid retry policy shows the engine error and nothing is saved",
+    "delete asks for native confirmation (declining keeps it), removes the workflow and its folder and HTTP grants, and keeps execution history",
+    "folder grants use the native picker and confirmation; declining grants nothing; folder alias defaults to 'default'",
+    "moving or renaming a node keeps its grant valid; changing its access invalidates it; restoring the approved access revalidates it",
+    "HTTP and credential grants and credential deletion require native confirmation; declining changes nothing",
+    "grant, revoke, invalidation, revalidation and deletion are recorded in the append-only audit log with actor desktop",
+    "deleting connected nodes asks first; focus is trapped in the dialog and Escape cancels",
+    "closing with unsaved changes asks through the close guard and declining keeps the window open",
+    "execution history refreshes live while a run is waiting, without pressing Refresh",
+    "independent filesystem content verification"
+  ],
+  "history": [
+    {
+      "approvals": [
+        {
+          "at": 1797666106.9920228,
+          "node": "approve"
+        }
+      ],
+      "created": 1797666106.8820589,
+      "finished": 1797666106.9936144,
+      "id": "5b396b83-de44-48a5-b905-8b28a11174a8",
+      "input": null,
+      "nodes": {
+        "approve": {
+          "attempts": 1,
+          "output": null,
+          "status": "succeeded"
+        },
+        "end": {
+          "attempts": 1,
+          "output": "approved",
+          "status": "succeeded"
+        }
+      },
+      "status": "succeeded",
+      "workflow": {
+        "connections": [
+          {
+            "from": "approve",
+            "port": "out",
+            "to": "end"
+          }
+        ],
+        "id": "smoke-approval",
+        "name": "Approval test",
+        "nodes": [
+          {
+            "id": "approve",
+            "parameters": null,
+            "position": null,
+            "retry": {
+              "attempts": 1,
+              "backoff": 0.2
+            },
+            "type": "flow.approval"
+          },
+          {
+            "id": "end",
+            "parameters": {
+              "value": "approved"
+            },
+            "position": null,
+            "retry": {
+              "attempts": 1,
+              "backoff": 0.2
+            },
+            "type": "data.set"
+          }
+        ],
+        "schemaVersion": 1,
+        "settings": null,
+        "variables": null
+      },
+      "workflow_id": "smoke-approval"
+    },
+    {
+      "approvals": [],
+      "created": 1797666106.824501,
+      "finished": 1797666106.8258672,
+      "id": "3c474198-fd37-4d77-9c75-f62965959e75",
+      "input": null,
+      "nodes": {
+        "message": {
+          "attempts": 1,
+          "output": {
+            "engine": "Rust",
+            "message": "The Knot Tied Inside."
+          },
+          "status": "succeeded"
+        },
+        "start": {
+          "attempts": 1,
+          "output": null,
+          "status": "succeeded"
+        }
+      },
+      "status": "succeeded",
+      "workflow": {
+        "connections": [
+          {
+            "from": "start",
+            "port": "out",
+            "to": "message"
+          }
+        ],
+        "id": "rust-hello",
+        "name": "Hello from Rust",
+        "nodes": [
+          {
+            "id": "start",
+            "parameters": {},
+            "position": {
+              "x": 100,
+              "y": 100
+            },
+            "retry": {
+              "attempts": 1,
+              "backoff": 0.2
+            },
+            "type": "trigger.manual"
+          },
+          {
+            "id": "message",
+            "parameters": {
+              "value": {
+                "engine": "Rust",
+                "message": "The Knot Tied Inside."
+              }
+            },
+            "position": {
+              "x": 360,
+              "y": 100
+            },
+            "retry": {
+              "attempts": 1,
+              "backoff": 0.2
+            },
+            "type": "data.set"
+          }
+        ],
+        "schemaVersion": 1,
+        "settings": {
+          "timeout": 30
+        },
+        "variables": {}
+      },
+      "workflow_id": "rust-hello"
+    }
+  ],
+  "nodes": 2,
+  "passed": true
+}

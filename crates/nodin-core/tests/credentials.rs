@@ -84,7 +84,11 @@ async fn native_store_authenticated_http_and_redaction() {
         other.revoke_credential("auth", "disposable")?;
         assert_eq!(other.run("auth", json!(null)).await?["status"], "failed");
         other.grant_credential("auth", "disposable")?;
-        let mut changed = w.clone(); changed.name = "Changed".into(); other.save(&changed)?;
+        // Presentation edits (name, position) keep the credential grant usable (ADR-005)...
+        let mut renamed = w.clone(); renamed.name = "Changed".into(); renamed.nodes[0].position = json!({"x": 40, "y": 80}); other.save(&renamed)?;
+        assert_eq!(other.credential_grants()?[0]["state"], "valid");
+        // ...but changing where the credential is sent invalidates it.
+        let mut moved = w.clone(); moved.nodes[0].parameters["url"] = json!(format!("{origin}/elsewhere")); other.save(&moved)?;
         other.grant_http("auth", &origin, &["GET".into()])?;
         let denied = other.run("auth", json!(null)).await?;
         assert!(denied.to_string().contains("Credential grant is stale"));
@@ -100,4 +104,17 @@ async fn native_store_authenticated_http_and_redaction() {
     engine.delete_credential("disposable").await.unwrap();
     assert!(engine.credentials().unwrap().is_empty());
     result.unwrap();
+    // LF-14: credential changes are audited, never with the secret value.
+    let audit = engine.audit_events(None, 1000).unwrap();
+    for action in [
+        "credential.created",
+        "credential.replaced",
+        "credential.deleted",
+    ] {
+        assert!(
+            audit.iter().any(|a| a["action"] == action),
+            "missing {action}"
+        );
+    }
+    assert!(!audit.iter().any(|a| a.to_string().contains("replacement")));
 }

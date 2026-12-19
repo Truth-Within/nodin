@@ -41,13 +41,12 @@ cargo audit
 
 None.
 
-## Current informational warnings (2026-12-19)
+## Current informational warnings (2026-12-19, Milestone B.1)
 
-These are warnings, not vulnerabilities. They remain visible in every run.
+These are warnings, not vulnerabilities. They remain visible in every run. Each has a review date; at that date the entry is resolved or its rationale is renewed with a new date.
 
-| Crate | Advisory | Kind | Reaches nodin through | Remediation |
-|---|---|---|---|---|
-| glib 0.18.5 | RUSTSEC-2024-0429 | unsound (`VariantStrIter`) | Tauri Linux GTK3 stack: gtk/webkit2gtk/wry/tao/muda | Needs Tauri to move to gtk-rs ≥ 0.20. nodin does not call `VariantStrIter` directly. |
-| proc-macro-error 1.0.4 | RUSTSEC-2024-0370 | unmaintained (build-time proc-macro) | gtk3-macros, glib-macros (same GTK3 stack) | Upstream Tauri/gtk-rs |
-| chrono 0.4.45 | RUSTSEC-2026-0543 | unmaintained | serde_with → tauri-utils (Tauri build and codegen) | Upstream Tauri |
-| zbus_names 3.0.0, zvariant 4.2.0, zvariant_derive 4.2.0 | RUSTSEC-2026-0371 / 0370 / 0372 | unmaintained | keyring 3.6.3 → secret-service 4 → zbus 4 (Linux Secret Service credential backend, used at runtime) | keyring 4.x uses separately packaged stores with newer zbus. It is an API migration of `credentials.rs`, so it is a separate, approved change. |
+| Crate | Advisory | Kind | Reaches nodin through | Rationale | Review by |
+|---|---|---|---|---|---|
+| zbus_names 3.0.0, zvariant 4.2.0, zvariant_derive 4.2.0 | RUSTSEC-2026-0371 / 0370 / 0372 | unmaintained | keyring 3.6.3 → secret-service 4 → zbus 4 (Linux Secret Service credential backend, used at runtime) | No known vulnerability. keyring 4.x uses separately packaged stores with newer zbus; that API migration of `credentials.rs` is planned in Milestone J1 (ADR-008). | 2027-03-19 |
+
+Resolved in B.1: moving to Tauri 2.13 (needed by `tauri-plugin-dialog` for native confirmations) upgraded glib from 0.18 to 0.22 (RUSTSEC-2024-0429) and removed proc-macro-error (RUSTSEC-2024-0370) and chrono (RUSTSEC-2026-0543) from `Cargo.lock`. `cargo audit` now exits 0 with 3 warnings.

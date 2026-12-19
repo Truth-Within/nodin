@@ -2,7 +2,8 @@
 //!
 //! Deletion policy: a workflow definition, its version history, its schedule
 //! and every local permission grant bound to it (folder, HTTP, credential) are
-//! removed in one SQLite transaction. Execution history is retained: each run
+//! removed in one SQLite transaction, and a `workflow.deleted` audit event is
+//! recorded in the same transaction. Execution history is retained: each run
 //! keeps its own immutable workflow snapshot and stays inspectable. Stored
 //! credential secrets are global and are not touched.
 use super::*;
@@ -44,15 +45,35 @@ impl Engine {
         }
         let versions = tx.execute("DELETE FROM versions WHERE id=?", [id])?;
         let schedules = tx.execute("DELETE FROM schedules WHERE id=?", [id])?;
-        let file_grants = tx.execute("DELETE FROM file_grants WHERE id=?", [id])?;
-        let http_grants = tx.execute("DELETE FROM http_grants WHERE id=?", [id])?;
-        let credential_grants =
-            tx.execute("DELETE FROM credential_grants WHERE workflow=?", [id])?;
+        let revoke = |family: &str| {
+            tx.execute(
+                "DELETE FROM grants WHERE workflow_id=? AND family=?",
+                params![id, family],
+            )
+        };
+        let file_grants = revoke("fs")?;
+        let http_grants = revoke("net")?;
+        let credential_grants = revoke("credential")?;
+        // Pre-v7 rows kept for rollback analysis belong to the deleted workflow too.
+        tx.execute("DELETE FROM legacy_file_grants WHERE id=?", [id])?;
+        tx.execute("DELETE FROM legacy_http_grants WHERE id=?", [id])?;
+        tx.execute(
+            "DELETE FROM legacy_credential_grants WHERE workflow=?",
+            [id],
+        )?;
         tx.execute("DELETE FROM workflows WHERE id=?", [id])?;
         let runs_retained: i64 =
             tx.query_row("SELECT COUNT(*) FROM runs WHERE workflow_id=?", [id], |r| {
                 r.get(0)
             })?;
+        grants::audit(
+            &tx,
+            &self.actor,
+            "workflow.deleted",
+            Some(id),
+            Some(id),
+            json!({"versionsRemoved": versions, "grantsRevoked": file_grants + http_grants + credential_grants, "runsRetained": runs_retained}),
+        )?;
         tx.commit()?;
         Ok(json!({
             "id": id,

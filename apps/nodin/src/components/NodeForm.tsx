@@ -204,6 +204,12 @@ export function NodeForm({ kind, parameters, credentials, onChange }: Props) {
         return (
           <>
             <TextField
+              label="Folder alias"
+              value={p.folder}
+              placeholder="default"
+              onChange={(v) => set("folder", v || undefined)}
+            />
+            <TextField
               label={kind === "file.list" ? "Folder path" : "Relative path"}
               value={p.path}
               placeholder={kind === "file.list" ? "." : "notes/output.txt"}
@@ -218,8 +224,8 @@ export function NodeForm({ kind, parameters, credentials, onChange }: Props) {
               />
             )}
             <Hint>
-              Paths are relative to the folder granted to this workflow (Access
-              tab).{" "}
+              Paths are relative to the folder granted under this alias (Access
+              tab); leave the alias empty to use <code>default</code>.{" "}
               {kind === "file.create" &&
                 "Existing files are never overwritten."}
             </Hint>

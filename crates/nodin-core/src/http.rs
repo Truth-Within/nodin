@@ -1,7 +1,7 @@
 use super::*;
 use reqwest::{Client, Method, Url};
 const LIMIT: usize = 1024 * 1024;
-fn parsed_url(text: &str) -> Result<Url> {
+pub(crate) fn parsed_url(text: &str) -> Result<Url> {
     let url = Url::parse(text).context("Invalid HTTP URL")?;
     if !["http", "https"].contains(&url.scheme())
         || url.host_str().is_none()
@@ -14,72 +14,12 @@ fn parsed_url(text: &str) -> Result<Url> {
     Ok(url)
 }
 impl Engine {
-    pub fn grant_http(&self, id: &str, origin: &str, methods: &[String]) -> Result<Value> {
-        let url = parsed_url(origin)?;
-        if url.path() != "/" || url.query().is_some() {
-            bail!("Grant requires an origin only: scheme://host[:port]")
-        }
-        if methods.is_empty()
-            || methods.iter().any(|method| {
-                !["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
-                    .contains(&method.as_str())
-            })
-        {
-            bail!("Specify explicit supported uppercase HTTP methods")
-        }
-        let workflow = self.expand_plugins(&self.workflow(id)?)?;
-        validate(&workflow)?;
-        let origin = url.origin().ascii_serialization();
-        self.db.lock().unwrap().execute(
-            "INSERT OR REPLACE INTO http_grants VALUES(?,?,?,?)",
-            params![
-                id,
-                serde_json::to_string(&workflow)?,
-                origin,
-                serde_json::to_string(methods)?
-            ],
-        )?;
-        Ok(json!({"workflow":id,"origin":origin,"methods":methods,"boundToDefinition":true}))
-    }
-    pub fn revoke_http(&self, id: &str) -> Result<Value> {
-        let count = self
-            .db
-            .lock()
-            .unwrap()
-            .execute("DELETE FROM http_grants WHERE id=?", [id])?;
-        Ok(json!({"workflow":id,"revoked":count>0}))
-    }
-    pub fn http_grants(&self) -> Result<Vec<Value>> {
-        let db = self.db.lock().unwrap();
-        let mut query = db.prepare("SELECT id,origin,methods FROM http_grants ORDER BY id")?;
-        let rows = query.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-            ))
-        })?;
-        rows.map(|row|{let(id,origin,methods)=row?;Ok(json!({"workflow":id,"origin":origin,"methods":serde_json::from_str::<Value>(&methods)?}))}).collect()
-    }
     pub(crate) async fn execute_http(
         &self,
         workflow: &Workflow,
         node: &Node,
         env: &Value,
     ) -> Result<Value> {
-        let (definition, origin, methods): (String, String, String) = self
-            .db
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT workflow,origin,methods FROM http_grants WHERE id=?",
-                [&workflow.id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .context("HTTP access denied: grant an origin and methods explicitly")?;
-        if definition != serde_json::to_string(workflow)? {
-            bail!("HTTP grant is stale: review the changed workflow again")
-        }
         let p = resolve(&node.parameters, env);
         if p.as_object()
             .context("HTTP parameters must be an object")?
@@ -90,10 +30,19 @@ impl Engine {
         }
         let url = parsed_url(p["url"].as_str().context("HTTP request requires url")?)?;
         let method = p["method"].as_str().unwrap_or("GET");
-        if url.origin().ascii_serialization() != origin
-            || !serde_json::from_str::<Vec<String>>(&methods)?
-                .iter()
-                .any(|m| m == method)
+        let origin = url.origin().ascii_serialization();
+        let granted = self.workflow_grants(workflow, "net")?;
+        if granted.is_empty() {
+            bail!("HTTP access denied: grant an origin and methods explicitly")
+        }
+        let grant = granted
+            .into_iter()
+            .find(|g| g.alias == origin)
+            .context("HTTP destination or method is outside the grant")?;
+        self.ensure_current(workflow, &grant, "HTTP")?;
+        if !grant.scope["methods"]
+            .as_array()
+            .is_some_and(|methods| methods.iter().any(|m| m == method))
         {
             bail!("HTTP destination or method is outside the grant")
         }

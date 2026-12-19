@@ -54,3 +54,7 @@ Milestone A upgraded Vite to 8.4.4 (GHSA-p4f5-76q4-ffq7), serde_json to 1.0.157,
 ## Milestone B: editor completeness — 2026-12-19
 
 Branch `feature/editor-completeness`. The editor was split into components without behaviour change, then gained labelled `logic.if` outputs, typed node forms (Advanced JSON kept), retry and workflow-timeout controls, engine validation before save (new read-only `validate` IPC), unsaved-change protection, confirmed workflow deletion (new engine `delete_workflow`, CLI `workflow delete --yes`, `delete` IPC) and a tabbed execution inspector (new read-only `run_get` IPC) with canvas status colouring. No engine rule is duplicated in the frontend. Local validation: see evidence/milestone-b-validation.txt. Not in scope: unified node registry, keyring 4, new node types, undo/redo, string expressions.
+
+## Milestone B.1: stabilisation — 2026-12-19
+
+Schema 7 (`SCHEMA_VERSION`), version gate, pre-migration backup and transactional migrations; capability-bound grants with several grants per workflow and an append-only audit log; `n3n doctor` integrity checks; native Rust-owned confirmations for granting and deleting in the desktop; close guard; focus trap; live refresh; desktop smoke in CI on Linux, Windows and macOS. Details: [access grants](../workflow-engine/grants.md). Evidence: evidence/milestone-b1-validation.txt.

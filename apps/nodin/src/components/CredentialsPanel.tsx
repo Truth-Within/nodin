@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { rpc, CredentialGrant } from "../api";
+import { rpc, confirmed, isCancelled, CredentialGrant } from "../api";
+import { GrantState } from "./GrantState";
 import { EditorActions } from "./types";
 
 type Props = {
@@ -83,12 +84,13 @@ export function CredentialsPanel({ actions, credentials, grants }: Props) {
             onClick={async () => {
               try {
                 await save();
-                await rpc("credential_grant", {
-                  workflow: id,
-                  credential: c.id,
-                });
+                const result = await confirmed.grantCredential(id, c.id);
+                if (isCancelled(result)) {
+                  notify("Credential access not granted");
+                  return;
+                }
                 await refresh();
-                notify("Credential granted to this workflow definition");
+                notify("Credential granted to this workflow");
               } catch (e) {
                 report(e);
               }
@@ -100,7 +102,11 @@ export function CredentialsPanel({ actions, credentials, grants }: Props) {
             disabled={busy}
             onClick={async () => {
               try {
-                await rpc("credential_delete", { id: c.id });
+                const result = await confirmed.deleteCredential(c.id);
+                if (isCancelled(result)) {
+                  notify("Credential kept");
+                  return;
+                }
                 await refresh();
                 notify("Credential deleted");
               } catch (e) {
@@ -116,7 +122,12 @@ export function CredentialsPanel({ actions, credentials, grants }: Props) {
         .filter((g) => g.workflow === id)
         .map((g) => (
           <button
-            key={g.credential}
+            key={g.id}
+            title={
+              g.state === "valid"
+                ? "Active"
+                : "Needs review: the requests using it changed"
+            }
             onClick={async () => {
               try {
                 await rpc("credential_revoke", {
@@ -131,6 +142,12 @@ export function CredentialsPanel({ actions, credentials, grants }: Props) {
             }}
           >
             Revoke credential {g.credential}
+            {g.state !== "valid" && (
+              <>
+                {" "}
+                <GrantState state={g.state} />
+              </>
+            )}
           </button>
         ))}
     </details>

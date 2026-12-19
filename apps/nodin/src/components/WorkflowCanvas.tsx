@@ -20,6 +20,10 @@ type Props = {
   onNodesChange: OnNodesChange<Node>;
   onEdgesChange: OnEdgesChange<Edge>;
   onConnect: (connection: Connection) => void;
+  onBeforeDelete: (change: {
+    nodes: Node[];
+    edges: Edge[];
+  }) => Promise<boolean>;
   onSelectNode: (node: Node) => void;
   onDropKind: (kind: string) => void;
   light: boolean;
@@ -42,6 +46,8 @@ export function WorkflowCanvas(props: Props) {
         onNodesChange={props.onNodesChange}
         onEdgesChange={props.onEdgesChange}
         onConnect={props.onConnect}
+        onBeforeDelete={props.onBeforeDelete}
+        deleteKeyCode={["Backspace", "Delete"]}
         onNodeClick={(_, n) => props.onSelectNode(n)}
         fitView
         colorMode={props.light ? "light" : "dark"}
