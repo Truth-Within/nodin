@@ -27,6 +27,7 @@ pub fn types() -> Vec<String> {
         })
         .collect()
 }
+pub mod budget;
 mod control;
 mod credentials;
 mod doctor;
@@ -131,6 +132,7 @@ pub fn home() -> PathBuf {
         })
 }
 pub fn validate(w: &Workflow) -> Result<Vec<String>> {
+    budget::check(w)?;
     if w.schema_version != 1
         || w.id.is_empty()
         || w.id.len() > 120
@@ -252,6 +254,8 @@ pub struct Engine {
     owner: Arc<str>,
     /// Lease length in seconds; heartbeats renew it every third.
     lease_seconds: f64,
+    /// Node handlers running at once in this process, across all runs.
+    slots: Arc<tokio::sync::Semaphore>,
     /// In-process cancellation signals (the database stays the authority).
     signals: Arc<Mutex<BTreeMap<String, Arc<tokio::sync::Notify>>>>,
     /// Dropped with the last clone: stops the WAL maintenance thread.
@@ -280,6 +284,7 @@ impl Engine {
                 &uuid::Uuid::new_v4().simple().to_string()[..8]
             )),
             lease_seconds: jobs::DEFAULT_LEASE_SECONDS,
+            slots: Arc::new(tokio::sync::Semaphore::new(budget::GLOBAL_CONCURRENCY)),
             signals: Arc::default(),
             _alive: Arc::new(()),
         };
@@ -309,6 +314,12 @@ impl Engine {
     /// Use a shorter or longer lease (tests; the default is 30 s).
     pub fn with_lease_seconds(mut self, seconds: f64) -> Self {
         self.lease_seconds = seconds.clamp(0.3, 3600.0);
+        self
+    }
+    /// Allow `n` node handlers at once in this engine (default
+    /// [`budget::GLOBAL_CONCURRENCY`]).
+    pub fn with_global_concurrency(mut self, n: usize) -> Self {
+        self.slots = Arc::new(tokio::sync::Semaphore::new(n.clamp(1, 256)));
         self
     }
     /// This engine's executor identity.

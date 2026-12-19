@@ -380,6 +380,9 @@ async fn the_wal_is_checkpointed_off_the_write_path_and_truncated_on_close() {
     let e = Engine::open(state.path()).unwrap();
     assert_eq!(e.doctor().unwrap()["checks"][0]["status"], "pass");
     for id in ids {
-        assert_eq!(e.run_record(id.as_str().unwrap()).unwrap()["status"], "succeeded");
+        assert_eq!(
+            e.run_record(id.as_str().unwrap()).unwrap()["status"],
+            "succeeded"
+        );
     }
 }

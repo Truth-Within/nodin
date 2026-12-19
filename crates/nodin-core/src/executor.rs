@@ -156,6 +156,31 @@ fn frame_result(r: &Value, frame: &str, w: &Workflow, order: &[String]) -> Value
     }
 }
 
+/// Whether a node record no longer blocks its children.
+fn settled(rec: &Value) -> bool {
+    matches!(rec["status"].as_str(), Some("succeeded" | "skipped"))
+        || (rec["status"] == "failed" && rec["handled"] == json!(true))
+}
+
+/// For each node of a frame, the frame nodes upstream of it.
+fn frame_ancestors(f: &Frame<'_>) -> BTreeMap<String, BTreeSet<String>> {
+    let inside: BTreeSet<&String> = f.order.iter().collect();
+    let mut result: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for nid in &f.order {
+        let mut set = BTreeSet::new();
+        for e in f.workflow.connections.iter().filter(|e| &e.to == nid) {
+            if inside.contains(&e.from) {
+                set.insert(e.from.clone());
+                if let Some(up) = result.get(&e.from) {
+                    set.extend(up.iter().cloned());
+                }
+            }
+        }
+        result.insert(nid.clone(), set);
+    }
+    result
+}
+
 /// Set every `running` status under `v` (nested frames included) to `status`.
 pub(crate) fn mark_running(nodes: &mut Value, status: &str) {
     // Walk node records and their nested frames only, never user data
@@ -208,6 +233,11 @@ struct Frame<'w> {
     options: expr::Options,
     /// Ids of the workflows above this frame (sub-workflow recursion check).
     chain: Vec<String>,
+    /// Nodes this frame may run at once (`settings.concurrency`; 1 keeps the
+    /// sequential semantics of earlier releases).
+    concurrency: usize,
+    /// Run-wide budgets (from the top-level workflow).
+    limits: budget::Limits,
 }
 
 enum Step {
@@ -216,6 +246,8 @@ enum Step {
 }
 
 type Boxed<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
+/// A running node: its id, outcome and duration in milliseconds.
+type InFlight<'a> = Pin<Box<dyn Future<Output = (String, Result<Value>, u128)> + Send + 'a>>;
 
 /// What travels along a connection from a settled parent, if anything.
 fn route(parent_id: &str, parent: &Value, d: &NodeDescriptor, port: &str) -> Option<Value> {
@@ -274,6 +306,8 @@ impl Engine {
             entry: None,
             options: options_for(&w, language),
             chain: vec![],
+            concurrency: budget::concurrency(&w),
+            limits: budget::limits(&w),
         };
         let mut token = None;
         let work = async {
@@ -291,11 +325,20 @@ impl Engine {
             Some(Ok(Ok(()))) => {}
             Some(Ok(Err(e))) => {
                 r["status"] = json!("failed");
-                r["error"] = json!(e.to_string());
+                match budget::find(&e).filter(|b| !b.local) {
+                    Some(b) => {
+                        r["error"] = json!(b.to_string());
+                        r["errorCode"] = json!("budget_exceeded");
+                        r["budget"] = b.to_json();
+                    }
+                    None => r["error"] = json!(e.to_string()),
+                }
             }
             Some(Err(_)) => {
                 r["status"] = json!("timed_out");
                 r["error"] = json!("Workflow deadline exceeded");
+                r["errorCode"] = json!("budget_exceeded");
+                r["budget"] = json!({"kind": "duration", "limit": seconds, "used": seconds});
             }
         }
         if r["status"] == "timed_out" || r["status"] == "cancelled" {
@@ -385,8 +428,33 @@ impl Engine {
         })
     }
 
+    /// Persist changes and count the checkpoint against the run's budget.
+    fn persist(
+        &self,
+        r: &mut Value,
+        limits: &budget::Limits,
+        changes: &[Change<'_>],
+    ) -> Result<()> {
+        budget::charge(r, "checkpoints", 1, limits.checkpoints)?;
+        self.checkpoint_changes(r, changes)
+    }
+
     /// Run one frame. `Ok(true)` when it finished, `Ok(false)` when the run
     /// paused (approval or wait).
+    ///
+    /// A ready queue: a node is ready when every parent inside the frame has
+    /// settled (succeeded, skipped, or failed with a handled error). Ready
+    /// nodes start in topological order, up to the frame's concurrency.
+    /// Approvals, loops, sub-workflows, waits and variable writes are
+    /// *exclusive*: they start only when nothing else in the frame runs, so
+    /// pauses and shared state stay well defined. With concurrency 1 this is
+    /// exactly the sequential order of earlier releases.
+    ///
+    /// With concurrency above 1, a node's expressions see the outputs of its
+    /// upstream nodes only (not of unrelated branches that may or may not
+    /// have finished), so results do not depend on timing. An unhandled
+    /// failure stops the frame: running siblings are aborted and recorded as
+    /// `cancelled`, then the run fails.
     fn run_frame<'a>(
         &'a self,
         r: &'a mut Value,
@@ -394,169 +462,384 @@ impl Engine {
         token: &'a mut Option<String>,
     ) -> Boxed<'a, bool> {
         Box::pin(async move {
-            for nid in &f.order {
-                let rec_ptr = node_ptr(&f.path, nid);
-                {
-                    let rec = at(r, &rec_ptr);
-                    let status = rec["status"].as_str().unwrap_or_default();
-                    if status == "succeeded"
-                        || status == "skipped"
-                        || (status == "failed" && rec["handled"] == json!(true))
-                    {
-                        continue;
-                    }
-                }
-                let n = f.workflow.nodes.iter().find(|n| &n.id == nid).unwrap();
-                let pin = |id: &str| -> Result<&'static NodeDescriptor> {
-                    let kind = f
-                        .workflow
-                        .nodes
-                        .iter()
-                        .find(|n| n.id == id)
-                        .map(|n| n.kind.as_str());
-                    // Runs created before the registry have no pins: version 1.
-                    registry::resolve(
-                        at(r, &format!("{}/{}", f.pins, segment(id)))
-                            .as_str()
-                            .or(kind)
-                            .unwrap_or_default(),
-                    )
-                };
-                let descriptor = pin(nid)?;
-                let incoming: Vec<&Edge> = f
-                    .workflow
-                    .connections
-                    .iter()
-                    .filter(|e| &e.to == nid)
-                    .collect();
-                let mut live: Vec<(String, Value)> = vec![];
-                for e in &incoming {
-                    if let Some((loop_id, item)) = &f.entry {
-                        if &e.from == loop_id && e.port == "body" {
-                            live.push((loop_id.clone(), item.clone()));
+            use futures_util::stream::{FuturesUnordered, StreamExt};
+            let parallel = f.concurrency > 1;
+            let ancestors = if parallel {
+                frame_ancestors(f)
+            } else {
+                BTreeMap::new()
+            };
+            let (report, mut attempts) = tokio::sync::mpsc::unbounded_channel::<(String, u32)>();
+            let mut inflight: FuturesUnordered<InFlight<'a>> = FuturesUnordered::new();
+            let mut running: BTreeSet<String> = BTreeSet::new();
+            loop {
+                // Start every ready node we may start now.
+                let mut progressed = true;
+                while progressed {
+                    progressed = false;
+                    for nid in &f.order {
+                        if running.contains(nid) {
                             continue;
                         }
-                    }
-                    let parent = at(r, &node_ptr(&f.path, &e.from));
-                    if let Some(v) = route(&e.from, parent, pin(&e.from)?, &e.port) {
-                        live.push((e.from.clone(), v));
-                    }
-                }
-                if !incoming.is_empty() && live.is_empty() {
-                    *at_mut(r, &rec_ptr) = json!({"status":"skipped"});
-                    self.checkpoint_changes(
-                        r,
-                        &[
-                            Change::Node(&rec_ptr),
-                            Change::Event("node.skipped", Some(nid), json!({"path": rec_ptr})),
-                        ],
-                    )?;
-                    continue;
-                }
-                if descriptor.pauses_for_approval
-                    && !r["approvals"].as_array().into_iter().flatten().any(|a| {
-                        a["node"] == json!(nid) && a["scope"].as_str().unwrap_or("") == f.scope
-                    })
-                {
-                    r["status"] = json!("waiting_approval");
-                    r["waitingNode"] = json!(nid);
-                    if !f.scope.is_empty() {
-                        r["waitingScope"] = json!(f.scope);
-                    }
-                    return Ok(false);
-                }
-                let data = match live.len() {
-                    _ if incoming.is_empty() => f.input.clone(),
-                    1 => live[0].1.clone(),
-                    _ => json!(live.iter().map(|(_, v)| v.clone()).collect::<Vec<_>>()),
-                };
-                let env = self.environment(r, f, &data);
-                let started = std::time::Instant::now();
-                let result = match descriptor.flow {
-                    Kind::Loop => self.run_loop(r, f, n, &rec_ptr, &env, token).await,
-                    Kind::Subworkflow => {
-                        self.run_subworkflow(r, f, n, &rec_ptr, &data, &env, token)
-                            .await
-                    }
-                    Kind::Wait => self.enter_wait(r, f, n, &rec_ptr, &data, &env, token),
-                    Kind::SetVariable => self.set_variable(r, f, n, &env),
-                    Kind::Plain | Kind::Routing => {
-                        self.run_node(r, f, n, descriptor, &rec_ptr, &data, &env, &live)
-                            .await
-                    }
-                };
-                match result {
-                    Ok(Step::Paused) => return Ok(false),
-                    Ok(Step::Output(v)) => {
-                        let rec = at_mut(r, &rec_ptr);
-                        if !rec.is_object() {
-                            *rec = json!({});
+                        let rec_ptr = node_ptr(&f.path, nid);
+                        if settled(at(r, &rec_ptr)) {
+                            continue;
                         }
-                        rec["status"] = json!("succeeded");
-                        rec["output"] = v;
-                        for key in ["error", "retryable", "handled"] {
-                            rec.as_object_mut().unwrap().remove(key);
-                        }
-                        let vars = format!("{}/vars", f.vars);
-                        let iterations = format!("{rec_ptr}/iterations/");
-                        let mut changes = vec![
-                            Change::Node(&rec_ptr),
-                            Change::Event(
-                                "node.succeeded",
-                                Some(nid),
-                                json!({"path": rec_ptr, "durationMs": started.elapsed().as_millis() as u64}),
-                            ),
-                        ];
-                        if descriptor.flow == Kind::SetVariable {
-                            changes.push(Change::Vars(&vars));
-                        }
-                        if descriptor.flow == Kind::Loop {
-                            changes.push(Change::Clear(iterations));
-                        }
-                        self.checkpoint_changes(r, &changes)?;
-                    }
-                    Err(e) => {
-                        let handled = f
+                        let incoming: Vec<&Edge> = f
                             .workflow
                             .connections
                             .iter()
-                            .any(|c| &c.from == nid && c.port == "error");
-                        let retryable = registry::is_retryable(&e);
-                        let rec = at_mut(r, &rec_ptr);
-                        if !rec.is_object() {
-                            *rec = json!({});
+                            .filter(|e| &e.to == nid)
+                            .collect();
+                        let ready = incoming.iter().all(|e| {
+                            let entry = f
+                                .entry
+                                .as_ref()
+                                .is_some_and(|(l, _)| &e.from == l && e.port == "body");
+                            entry || settled(at(r, &node_ptr(&f.path, &e.from)))
+                        });
+                        if !ready {
+                            if parallel {
+                                continue;
+                            }
+                            // Sequential frames follow topological order.
+                            break;
                         }
-                        rec["status"] = json!("failed");
-                        rec["error"] = json!(e.to_string());
-                        rec["retryable"] = json!(retryable);
-                        if handled {
-                            rec["handled"] = json!(true);
-                            self.checkpoint_changes(
+                        let descriptor = self.pinned(r, f, nid)?;
+                        let mut live: Vec<(String, Value)> = vec![];
+                        for e in &incoming {
+                            if let Some((loop_id, item)) = &f.entry {
+                                if &e.from == loop_id && e.port == "body" {
+                                    live.push((loop_id.clone(), item.clone()));
+                                    continue;
+                                }
+                            }
+                            let parent = at(r, &node_ptr(&f.path, &e.from));
+                            if let Some(v) =
+                                route(&e.from, parent, self.pinned(r, f, &e.from)?, &e.port)
+                            {
+                                live.push((e.from.clone(), v));
+                            }
+                        }
+                        if !incoming.is_empty() && live.is_empty() {
+                            *at_mut(r, &rec_ptr) = json!({"status":"skipped"});
+                            self.persist(
                                 r,
+                                &f.limits,
                                 &[
                                     Change::Node(&rec_ptr),
                                     Change::Event(
-                                        "node.failed",
+                                        "node.skipped",
                                         Some(nid),
-                                        json!({"path": rec_ptr, "handled": true, "retryable": retryable, "durationMs": started.elapsed().as_millis() as u64}),
+                                        json!({"path": rec_ptr}),
                                     ),
                                 ],
                             )?;
+                            progressed = true;
                             continue;
                         }
-                        return Err(e);
+                        let exclusive = descriptor.pauses_for_approval
+                            || !matches!(descriptor.flow, Kind::Plain | Kind::Routing);
+                        if exclusive && !running.is_empty() {
+                            if parallel {
+                                continue;
+                            }
+                            break;
+                        }
+                        if !exclusive && running.len() >= f.concurrency {
+                            break;
+                        }
+                        if descriptor.pauses_for_approval
+                            && !r["approvals"].as_array().into_iter().flatten().any(|a| {
+                                a["node"] == json!(nid)
+                                    && a["scope"].as_str().unwrap_or("") == f.scope
+                            })
+                        {
+                            r["status"] = json!("waiting_approval");
+                            r["waitingNode"] = json!(nid);
+                            if !f.scope.is_empty() {
+                                r["waitingScope"] = json!(f.scope);
+                            }
+                            return Ok(false);
+                        }
+                        let data = match live.len() {
+                            _ if incoming.is_empty() => f.input.clone(),
+                            1 => live[0].1.clone(),
+                            _ => json!(live.iter().map(|(_, v)| v.clone()).collect::<Vec<_>>()),
+                        };
+                        let env = self.environment(r, f, &data, ancestors.get(nid));
+                        budget::charge(r, "nodeExecutions", 1, f.limits.node_executions)?;
+                        let n = f.workflow.nodes.iter().find(|n| &n.id == nid).unwrap();
+                        if exclusive {
+                            let started = std::time::Instant::now();
+                            let result = match descriptor.flow {
+                                Kind::Loop => self.run_loop(r, f, n, &rec_ptr, &env, token).await,
+                                Kind::Subworkflow => {
+                                    self.run_subworkflow(r, f, n, &rec_ptr, &data, &env, token)
+                                        .await
+                                }
+                                Kind::Wait => {
+                                    self.enter_wait(r, f, n, &rec_ptr, &data, &env, token)
+                                }
+                                Kind::SetVariable => self.set_variable(r, f, n, &env),
+                                Kind::Plain | Kind::Routing => {
+                                    // An approved node runs like any other.
+                                    *at_mut(r, &rec_ptr) = json!({"status":"running","attempts":1});
+                                    self.persist(
+                                        r,
+                                        &f.limits,
+                                        &[
+                                            Change::Node(&rec_ptr),
+                                            Change::Event(
+                                                "node.started",
+                                                Some(nid),
+                                                json!({"path": rec_ptr, "attempt": 1}),
+                                            ),
+                                        ],
+                                    )?;
+                                    let mut sink = Some((nid.clone(), report.clone()));
+                                    let result = self
+                                        .call_node(f, n, descriptor, &data, &env, &live, &mut sink)
+                                        .await
+                                        .map(Step::Output);
+                                    self.apply_attempts(r, f, &mut attempts)?;
+                                    result
+                                }
+                            };
+                            match result {
+                                Ok(Step::Paused) => return Ok(false),
+                                Ok(Step::Output(v)) => self.succeed(
+                                    r,
+                                    f,
+                                    nid,
+                                    descriptor,
+                                    v,
+                                    started.elapsed().as_millis(),
+                                )?,
+                                Err(e) => self.fail(r, f, nid, e, started.elapsed().as_millis())?,
+                            }
+                            progressed = true;
+                            continue;
+                        }
+                        // A plain node: run it alongside others.
+                        *at_mut(r, &rec_ptr) = json!({"status":"running","attempts":1});
+                        self.persist(
+                            r,
+                            &f.limits,
+                            &[
+                                Change::Node(&rec_ptr),
+                                Change::Event(
+                                    "node.started",
+                                    Some(nid),
+                                    json!({"path": rec_ptr, "attempt": 1}),
+                                ),
+                            ],
+                        )?;
+                        running.insert(nid.clone());
+                        let id = nid.clone();
+                        let report = report.clone();
+                        inflight.push(Box::pin(async move {
+                            let started = std::time::Instant::now();
+                            let mut sink = Some((id.clone(), report));
+                            let result = self
+                                .call_node(f, n, descriptor, &data, &env, &live, &mut sink)
+                                .await;
+                            (id, result, started.elapsed().as_millis())
+                        }));
+                        progressed = true;
+                    }
+                }
+                if inflight.is_empty() {
+                    break;
+                }
+                tokio::select! {
+                    biased;
+                    Some((id, attempt)) = attempts.recv() => {
+                        self.record_attempt(r, f, &id, attempt)?;
+                    }
+                    Some((id, result, millis)) = inflight.next() => {
+                        running.remove(&id);
+                        // Attempts reported before the outcome are recorded first.
+                        self.apply_attempts(r, f, &mut attempts)?;
+                        let descriptor = self.pinned(r, f, &id)?;
+                        let outcome = match result {
+                            Ok(v) => self.succeed(r, f, &id, descriptor, v, millis),
+                            Err(e) => self.fail(r, f, &id, e, millis),
+                        };
+                        if let Err(e) = outcome {
+                            // Stop the frame: abort running siblings.
+                            drop(inflight);
+                            for other in &running {
+                                let rec = at_mut(r, &node_ptr(&f.path, other));
+                                rec["status"] = json!("cancelled");
+                                rec["error"] = json!(format!("Stopped because node {id} failed"));
+                            }
+                            return Err(e);
+                        }
                     }
                 }
             }
-            Ok(true)
+            // Every node settled, or a sequential frame stopped at a node that
+            // could not become ready (it never can: parents come first).
+            Ok(f.order
+                .iter()
+                .all(|n| settled(at(r, &node_ptr(&f.path, n)))))
         })
     }
 
-    fn environment(&self, r: &Value, f: &Frame<'_>, data: &Value) -> Value {
+    /// Record a retry attempt that has started.
+    fn record_attempt(&self, r: &mut Value, f: &Frame<'_>, id: &str, attempt: u32) -> Result<()> {
+        let rec_ptr = node_ptr(&f.path, id);
+        *at_mut(r, &rec_ptr) = json!({"status":"running","attempts":attempt});
+        budget::charge(r, "nodeExecutions", 1, f.limits.node_executions)?;
+        self.persist(
+            r,
+            &f.limits,
+            &[
+                Change::Node(&rec_ptr),
+                Change::Event(
+                    "node.started",
+                    Some(id),
+                    json!({"path": rec_ptr, "attempt": attempt}),
+                ),
+            ],
+        )
+    }
+
+    /// Record every attempt report already queued.
+    fn apply_attempts(
+        &self,
+        r: &mut Value,
+        f: &Frame<'_>,
+        attempts: &mut tokio::sync::mpsc::UnboundedReceiver<(String, u32)>,
+    ) -> Result<()> {
+        while let Ok((id, attempt)) = attempts.try_recv() {
+            self.record_attempt(r, f, &id, attempt)?;
+        }
+        Ok(())
+    }
+
+    /// The pinned descriptor of a node of this frame.
+    fn pinned(&self, r: &Value, f: &Frame<'_>, id: &str) -> Result<&'static NodeDescriptor> {
+        let kind = f
+            .workflow
+            .nodes
+            .iter()
+            .find(|n| n.id == id)
+            .map(|n| n.kind.as_str());
+        // Runs created before the registry have no pins: version 1.
+        registry::resolve(
+            at(r, &format!("{}/{}", f.pins, segment(id)))
+                .as_str()
+                .or(kind)
+                .unwrap_or_default(),
+        )
+    }
+
+    /// Record a node's success.
+    fn succeed(
+        &self,
+        r: &mut Value,
+        f: &Frame<'_>,
+        nid: &str,
+        descriptor: &NodeDescriptor,
+        v: Value,
+        millis: u128,
+    ) -> Result<()> {
+        let rec_ptr = node_ptr(&f.path, nid);
+        let size = v.to_string().len() as u64;
+        if let Err(e) = budget::charge(r, "outputBytes", size, f.limits.output_bytes) {
+            return self.fail(r, f, nid, e, millis);
+        }
+        let rec = at_mut(r, &rec_ptr);
+        if !rec.is_object() {
+            *rec = json!({});
+        }
+        rec["status"] = json!("succeeded");
+        rec["output"] = v;
+        for key in ["error", "retryable", "handled"] {
+            rec.as_object_mut().unwrap().remove(key);
+        }
+        let vars = format!("{}/vars", f.vars);
+        let iterations = format!("{rec_ptr}/iterations/");
+        let mut changes = vec![
+            Change::Node(&rec_ptr),
+            Change::Event(
+                "node.succeeded",
+                Some(nid),
+                json!({"path": rec_ptr, "durationMs": millis as u64, "outputBytes": size}),
+            ),
+        ];
+        if descriptor.flow == Kind::SetVariable {
+            changes.push(Change::Vars(&vars));
+        }
+        if descriptor.flow == Kind::Loop {
+            changes.push(Change::Clear(iterations));
+        }
+        self.persist(r, &f.limits, &changes)
+    }
+
+    /// Record a node's failure: handled (an `error` connection exists and the
+    /// error is not a budget stop) continues the frame, otherwise `Err`.
+    fn fail(
+        &self,
+        r: &mut Value,
+        f: &Frame<'_>,
+        nid: &str,
+        e: anyhow::Error,
+        millis: u128,
+    ) -> Result<()> {
+        let rec_ptr = node_ptr(&f.path, nid);
+        let over = budget::find(&e);
+        let handled = over.as_ref().is_none_or(|b| b.local)
+            && f.workflow
+                .connections
+                .iter()
+                .any(|c| c.from == nid && c.port == "error");
+        let retryable = registry::is_retryable(&e);
+        let rec = at_mut(r, &rec_ptr);
+        if !rec.is_object() {
+            *rec = json!({});
+        }
+        rec["status"] = json!("failed");
+        rec["error"] = json!(e.to_string());
+        rec["retryable"] = json!(retryable);
+        if let Some(b) = &over {
+            rec["errorCode"] = json!("budget_exceeded");
+            rec["budget"] = b.to_json();
+        }
+        if handled {
+            rec["handled"] = json!(true);
+            self.persist(
+                r,
+                &f.limits,
+                &[
+                    Change::Node(&rec_ptr),
+                    Change::Event(
+                        "node.failed",
+                        Some(nid),
+                        json!({"path": rec_ptr, "handled": true, "retryable": retryable, "durationMs": millis as u64}),
+                    ),
+                ],
+            )?;
+            return Ok(());
+        }
+        Err(e)
+    }
+
+    fn environment(
+        &self,
+        r: &Value,
+        f: &Frame<'_>,
+        data: &Value,
+        upstream: Option<&BTreeSet<String>>,
+    ) -> Value {
         let mut nodes = f.outer.clone();
         if let Some(own) = at(r, &format!("{}/nodes", f.path)).as_object() {
             for (k, v) in own {
-                nodes.insert(k.clone(), v["output"].clone());
+                if upstream.is_none_or(|u| u.contains(k)) {
+                    nodes.insert(k.clone(), v["output"].clone());
+                }
             }
         }
         let mut env = json!({"input": data, "nodes": nodes, "variables": f.workflow.variables});
@@ -577,53 +860,54 @@ impl Engine {
         env
     }
 
-    /// A handler node, with retries, the node timeout and error classification.
+    /// Call a node's handler with retries, the node timeout, the output cap
+    /// and the process-wide concurrency limit. Retry attempts after the first
+    /// are reported on `report` (the frame records them).
     #[allow(clippy::too_many_arguments)]
-    async fn run_node(
+    async fn call_node(
         &self,
-        r: &mut Value,
         f: &Frame<'_>,
         n: &Node,
         d: &NodeDescriptor,
-        rec_ptr: &str,
         data: &Value,
         env: &Value,
         live: &[(String, Value)],
-    ) -> Result<Step> {
+        report: &mut Option<(String, tokio::sync::mpsc::UnboundedSender<(String, u32)>)>,
+    ) -> Result<Value> {
         for attempt in 1..=n.retry.attempts {
-            *at_mut(r, rec_ptr) = json!({"status":"running","attempts":attempt});
-            self.checkpoint_changes(
-                r,
-                &[
-                    Change::Node(rec_ptr),
-                    Change::Event(
-                        "node.started",
-                        Some(&n.id),
-                        json!({"path": rec_ptr, "attempt": attempt}),
-                    ),
-                ],
-            )?;
-            let call = d.handler.execute(registry::NodeContext {
-                engine: self,
-                workflow: f.workflow,
-                node: n,
-                data,
-                env,
-                options: &f.options,
-                inputs: live,
-            });
-            let result = match n.timeout {
-                Some(s) => match tokio::time::timeout(Duration::from_secs_f64(s), call).await {
-                    Ok(result) => result,
-                    Err(_) => Err(anyhow!("Node timed out after {s} s")),
-                },
-                None => call.await,
+            if attempt > 1 {
+                if let Some((id, tx)) = report.as_ref() {
+                    let _ = tx.send((id.clone(), attempt));
+                }
+            }
+            let result = {
+                let _slot = self
+                    .slots
+                    .acquire()
+                    .await
+                    .map_err(|_| anyhow!("Engine is shutting down"))?;
+                let call = d.handler.execute(registry::NodeContext {
+                    engine: self,
+                    workflow: f.workflow,
+                    node: n,
+                    data,
+                    env,
+                    options: &f.options,
+                    inputs: live,
+                });
+                match n.timeout {
+                    Some(s) => match tokio::time::timeout(Duration::from_secs_f64(s), call).await {
+                        Ok(result) => result,
+                        Err(_) => Err(anyhow!("Node timed out after {s} s")),
+                    },
+                    None => call.await,
+                }
             };
             let error = match result {
                 Ok(v) if v.to_string().len() > 4 * 1024 * 1024 => {
                     permanent("Node output exceeds 4 MiB")
                 }
-                Ok(v) => return Ok(Step::Output(v)),
+                Ok(v) => return Ok(v),
                 Err(e) => e,
             };
             if attempt == n.retry.attempts || !registry::is_retryable(&error) {
@@ -656,10 +940,15 @@ impl Engine {
             .unwrap_or(1000)
             .min(MAX_ITERATIONS);
         if items.len() as u64 > limit {
-            return Err(permanent(format!(
-                "Loop has {} items, more than its iteration limit of {limit}",
-                items.len()
-            )));
+            return Err(budget::exceeded_locally(
+                "loopIterations",
+                limit,
+                items.len() as u64,
+                format!(
+                    "Loop has {} items, more than its iteration limit of {limit}",
+                    items.len()
+                ),
+            ));
         }
         let fresh = !at(r, rec_ptr)["iterations"].is_array();
         {
@@ -721,6 +1010,8 @@ impl Engine {
                 entry: Some((n.id.clone(), item)),
                 options: f.options,
                 chain: f.chain.clone(),
+                concurrency: f.concurrency,
+                limits: f.limits,
             };
             match self.run_frame(r, &body, token).await {
                 Ok(true) => {
@@ -789,9 +1080,12 @@ impl Engine {
             )));
         }
         if chain.len() > MAX_SUBWORKFLOW_DEPTH {
-            return Err(permanent(format!(
-                "Sub-workflows nest at most {MAX_SUBWORKFLOW_DEPTH} levels"
-            )));
+            return Err(budget::exceeded_locally(
+                "subworkflowDepth",
+                MAX_SUBWORKFLOW_DEPTH as u64,
+                chain.len() as u64,
+                format!("Sub-workflows nest at most {MAX_SUBWORKFLOW_DEPTH} levels"),
+            ));
         }
         // The version is pinned in the record the first time the node runs.
         let pinned = at(r, rec_ptr)["version"].as_i64();
@@ -867,6 +1161,8 @@ impl Engine {
             entry: None,
             options: options_for(&child, language),
             chain,
+            concurrency: budget::concurrency(&child),
+            limits: f.limits,
         };
         match self.run_frame(r, &frame, token).await {
             Ok(true) => {

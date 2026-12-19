@@ -109,7 +109,9 @@ pub fn make_permanent(e: anyhow::Error) -> anyhow::Error {
 }
 /// Whether retrying could help (no [`Permanent`] marker in the chain).
 pub fn is_retryable(e: &anyhow::Error) -> bool {
-    e.downcast_ref::<Permanent>().is_none() && e.chain().all(|c| !c.is::<Permanent>())
+    e.downcast_ref::<Permanent>().is_none()
+        && e.chain().all(|c| !c.is::<Permanent>())
+        && crate::budget::find(e).is_none()
 }
 
 /// A node's parameters with expressions resolved; resolution errors are
