@@ -1,6 +1,6 @@
 # nodin target architecture
 
-**Status:** Planning proposal, revision 2 (audit reconciliation, 2026-12-19). It has not been reviewed. Every structural choice here is a **Proposed** entry in [ARCHITECTURE_DECISION_REGISTER.md](ARCHITECTURE_DECISION_REGISTER.md) (ADR-nnn), and each needs explicit owner approval.
+**Status:** Planning proposal, revision 2 (audit reconciliation, 2026-12-19). It has not been reviewed. Every structural choice here is an entry in [ARCHITECTURE_DECISION_REGISTER.md](ARCHITECTURE_DECISION_REGISTER.md) (ADR-nnn). The owner approved the register's recommendations on 2026-12-19; ADR-022 remains open.
 
 Related documents:
 - Evidence for the current state: [FULL_CAPACITY_GAP_ANALYSIS.md](FULL_CAPACITY_GAP_ANALYSIS.md)
@@ -20,7 +20,7 @@ Replace one seam at a time, behind tests that already exist.
 | Term | Meaning |
 |---|---|
 | **Exact-definition binding** | The *current* grant model. Each grant stores the full serialized, plugin-expanded workflow and is valid only while that string still matches. |
-| **Capability-bound grant** | The *proposed* model (ADR-005, §7.1). A grant is valid while the workflow's capability fingerprint for that grant is unchanged. |
+| **Capability-bound grant** | The *approved target* model (ADR-005, §7.1), delivered in B.1. A grant is valid while the workflow's capability fingerprint for that grant is unchanged. |
 | **Tier 1 / 2 / 3** | Product tiers (ADR-011): local-first; supported headless server; distributed execution (optional). |
 | **At-least-once delivery** | An event may be processed more than once. Deduplication by key makes the *processing* effectively once for that source. nodin never claims exactly-once *external side effects*. |
 
@@ -101,7 +101,7 @@ flowchart LR
 
 ### 3.2 Executor ownership protocol
 
-Status: ADR-004, Proposed. Delivered in H1.
+Status: ADR-004, approved 2026-12-19. Delivered in H1.
 
 | Concern | Specification |
 |---|---|

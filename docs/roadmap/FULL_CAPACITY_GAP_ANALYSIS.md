@@ -1,6 +1,6 @@
 # nodin: full-capacity gap analysis
 
-**Status:** Planning document from the research audit, revision 2 (audit reconciliation, 2026-12-19). It has not been reviewed. Nothing in it is implemented unless it is marked as implemented. Structural recommendations are **Proposed** entries in [ARCHITECTURE_DECISION_REGISTER.md](ARCHITECTURE_DECISION_REGISTER.md).
+**Status:** Planning document from the research audit, revision 2 (audit reconciliation, 2026-12-19). It has not been reviewed. Nothing in it is implemented unless it is marked as implemented. Structural recommendations are entries in [ARCHITECTURE_DECISION_REGISTER.md](ARCHITECTURE_DECISION_REGISTER.md).
 **Audit date:** 2026-12-19
 **Audited code:**
 - `main` at `a43df1d` (Milestone A).
@@ -13,7 +13,7 @@
 - [AI_AGENT_ARCHITECTURE.md](AI_AGENT_ARCHITECTURE.md)
 - [SECURITY_AND_RELIABILITY_ROADMAP.md](SECURITY_AND_RELIABILITY_ROADMAP.md): risk register.
 - [PRODUCT_MATURITY_AND_ACCEPTANCE.md](PRODUCT_MATURITY_AND_ACCEPTANCE.md): maturity ratings and full-capacity criteria.
-- [ARCHITECTURE_DECISION_REGISTER.md](ARCHITECTURE_DECISION_REGISTER.md): proposed decisions awaiting owner approval.
+- [ARCHITECTURE_DECISION_REGISTER.md](ARCHITECTURE_DECISION_REGISTER.md): decisions, approved by the owner on 2026-12-19 except ADR-022.
 
 ## 0. Verified repository state
 
@@ -174,7 +174,7 @@ All capabilities in this audit are **NI**: multiple model providers, local infer
 
 Two existing pieces are reusable foundations:
 - `flow.approval`, which is a human-approval primitive;
-- grants (today with exact-definition binding; capability-bound grants are proposed in ADR-005), which are a permission primitive.
+- grants (today with exact-definition binding; capability-bound grants are approved in ADR-005), which are a permission primitive.
 
 Design: [AI_AGENT_ARCHITECTURE.md](AI_AGENT_ARCHITECTURE.md). Hard dependencies: C (registry), D (expressions and loops), I (data and sandbox), F (HTTP v2, egress controls), J1 (credentials and OAuth) and the H1 tracing foundation (ADR-009). Soft dependency: K (dashboards and OpenTelemetry export). Priority P1 after C and D.
 
@@ -204,7 +204,7 @@ Recommendation: WebAssembly (WASI) components as the default sandbox, plus an op
 
 **Suitability:** local, single user, a modest number of workflows. Not suitable for distributed production workloads.
 
-**Tiers (ADR-011, Proposed).** Tier 1 is local-first production (desktop, CLI and local service); Tier 2 a supported headless server (N1); Tier 3 distributed execution (N2). Tier 1 maturity does not require Tier 2 or Tier 3, and Kubernetes or distributed execution is not a prerequisite for local-first maturity without the owner's approval.
+**Tiers (ADR-011, approved 2026-12-19).** Tier 1 is local-first production (desktop, CLI and local service); Tier 2 a supported headless server (N1); Tier 3 distributed execution (N2). Tier 1 maturity does not require Tier 2 or Tier 3, and Kubernetes or distributed execution is not a prerequisite for local-first maturity without the owner's approval.
 
 ### Audit I: data management
 

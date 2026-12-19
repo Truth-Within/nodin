@@ -15,7 +15,7 @@
 
 **Soft dependency:** K, for dashboards and OpenTelemetry export.
 
-**Decisions:** ADR-012 (data-sharing policy) and ADR-019 (vector store), both Proposed. See [ARCHITECTURE_DECISION_REGISTER.md](ARCHITECTURE_DECISION_REGISTER.md).
+**Decisions:** ADR-012 (data-sharing policy) and ADR-019 (vector store), both approved on 2026-12-19 (ADR-019 as a process: choose after a licence and security review). See [ARCHITECTURE_DECISION_REGISTER.md](ARCHITECTURE_DECISION_REGISTER.md).
 
 ## 1. Goals and non-goals
 

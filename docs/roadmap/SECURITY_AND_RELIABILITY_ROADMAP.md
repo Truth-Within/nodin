@@ -1,6 +1,6 @@
 # Security and reliability roadmap
 
-**Status:** Planning proposal, revision 2 (audit reconciliation, 2026-12-19). It has not been reviewed, and no security change has been made. Remediations name **Proposed** decisions in [ARCHITECTURE_DECISION_REGISTER.md](ARCHITECTURE_DECISION_REGISTER.md); none is approved.
+**Status:** Planning proposal, revision 2 (audit reconciliation, 2026-12-19). It has not been reviewed, and no security change has been made. Remediations name decisions in [ARCHITECTURE_DECISION_REGISTER.md](ARCHITECTURE_DECISION_REGISTER.md), approved by the owner on 2026-12-19.
 
 **Scope:** `main` at `a43df1d` and PR #9 at `4e95970`. Evidence paths follow the shorthand in [FULL_CAPACITY_GAP_ANALYSIS.md](FULL_CAPACITY_GAP_ANALYSIS.md#2-master-capability-matrix).
 

@@ -11,7 +11,7 @@
   - E: needed only for trigger-based integrations.
   - The H1 tracing foundation.
 
-**Decisions:** ADR-016 (egress and DNS controls), ADR-017 (portable credential references), ADR-022 (SDK licensing). All are Proposed.
+**Decisions:** ADR-016 (egress and DNS controls), ADR-017 (portable credential references), ADR-022 (SDK licensing). ADR-016 and ADR-017 were approved on 2026-12-19; ADR-022 remains an open business decision.
 
 ## 1. What exists today
 

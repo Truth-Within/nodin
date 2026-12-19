@@ -2,7 +2,7 @@
 
 **Status:** Proposal, revision 2 (audit reconciliation, 2026-12-19). It has not been reviewed.
 - Every milestone needs explicit owner approval before work starts.
-- Every structural choice is a **Proposed** decision in [ARCHITECTURE_DECISION_REGISTER.md](ARCHITECTURE_DECISION_REGISTER.md).
+- Every structural choice is a decision in [ARCHITECTURE_DECISION_REGISTER.md](ARCHITECTURE_DECISION_REGISTER.md).
 - There are no dates or effort figures. Complexity is qualitative: Low, Medium, High or Very High.
 
 **Inputs:**
@@ -15,7 +15,7 @@
 
 **Preserved order:** B.1 → C → D → H1 → E → J1 → I → F → G → K → L → J2 → M → N → O.
 
-**Proposed adjustment (ADR-021, needs owner approval):**
+**Approved adjustment (ADR-021, approved 2026-12-19):**
 - **N is split.**
   - **N1** (supported headless server, Tier 2) moves ahead of J2, because J2's organisations, RBAC and SSO need a server API to protect.
   - **N2** (distributed execution, Tier 3: PostgreSQL and remote workers, absorbing the former H2) stays near the end and is **optional scope**.

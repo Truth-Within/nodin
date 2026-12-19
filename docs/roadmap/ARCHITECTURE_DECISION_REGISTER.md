@@ -1,8 +1,22 @@
 # Architecture decision register
 
-**Status:** Revision 2 of the planning baseline, written during audit reconciliation on 2026-12-19. **Every decision below is `Proposed`.** The owner has approved none of them, and none is implemented.
+**Status:** Revision 3, 2026-12-19. On 2026-12-19 the owner approved the recommended direction of this register as the implementation baseline, including the six decisions blocking B.1 (ADR-005, ADR-006, ADR-011, ADR-013, ADR-020 and ADR-021), in the "Full Implementation Authorization" directive.
 
-A decision changes to `Approved` or `Rejected` only after the owner explicitly says so. Record the date and the reference to the conversation or PR when that happens.
+- **Approved** decisions are implemented as recommended. Where a recommendation is itself a process (ADR-007 and ADR-019: spike, then choose), the process is approved, and the eventual choice is recorded here with its reasoning when it is made.
+- **ADR-022 stays Open.** It is a business and licensing decision that cannot be inferred from the architecture. The internal SDK foundations are built, but nothing is published or licensed until the owner decides.
+- Implementation status (Not started, In progress, Implemented) is tracked per decision in the table below and in [PRODUCT_MATURITY_AND_ACCEPTANCE.md](PRODUCT_MATURITY_AND_ACCEPTANCE.md).
+
+**Permanent constraints (owner directive, 2026-12-19).** These override any recommendation in this register. Where a recommendation conflicts with them, the safer option is chosen and the conflict is recorded in the decision's entry.
+1. Preserve the local-first architecture.
+2. Desktop and CLI execution stay usable without a remote server.
+3. Distributed execution stays optional.
+4. Never silently widen existing workflow permissions.
+5. Preserve existing workflows and execution history during migrations.
+6. Keep third-party executable plugins isolated.
+7. No unrestricted code execution in the core engine or the webview.
+8. Never expose credentials to AI models.
+9. The desktop application never depends on a cloud service.
+10. Preserve the shared Rust execution core.
 
 **Related documents**
 - Design detail: [TARGET_ARCHITECTURE.md](TARGET_ARCHITECTURE.md)
@@ -11,31 +25,31 @@ A decision changes to `Approved` or `Rejected` only after the owner explicitly s
 
 ## Summary
 
-| ID | Subject | Recommendation | Decide by (milestone) | Owner approval required | Status |
+| ID | Subject | Recommendation | Decide by (milestone) | Owner approval | Status |
 |---|---|---|---|---|---|
-| ADR-001 | Node registry and handler interface | `NodeDescriptor` plus `NodeHandler` trait; built-in nodes ported without behaviour change | Before C | Yes | Proposed |
-| ADR-002 | Third-party code runtime | WebAssembly components first; separately granted process runner; no in-process scripting | Before C (direction), I (build) | Yes | Proposed |
-| ADR-003 | Run storage model | Normalized `runs`, `node_runs` and snapshots, plus content-addressed blobs; JSON views stay compatible | Before H1 | Yes | Proposed |
-| ADR-004 | Executor ownership | Local per-user service owns execution, with an in-process fallback that claims through the same leases | Before H1 | Yes | Proposed |
-| ADR-005 | Grant model | Capability-bound grants: multiple grants per workflow, canonical capability fingerprints, migration that keeps or narrows scope | Before B.1 | Yes | Proposed |
-| ADR-006 | Desktop IPC surface | Scoped commands per capability plus native confirmations owned by Rust | B.1 (confirmations), C (scoping) | Yes | Proposed |
-| ADR-007 | Expression language | Spike against written criteria in D, then choose | During D | Yes | Proposed |
-| ADR-008 | Keyring 4 migration | Separate task in or after J1, with a test that reads back existing entries | J1 or later | Yes | Proposed |
-| ADR-009 | Tracing foundation placement | Minimal tracing in H1; advanced observability in K | Before H1 | Yes | Proposed |
-| ADR-010 | Who owns durable waits | D owns semantics and state, H1 owns durable timing infrastructure, E owns event sources | Before D | Yes | Proposed |
-| ADR-011 | Product maturity tiers | Three tiers (local-first, headless server, distributed). Distributed is optional and not needed for local-first maturity | Now (roadmap approval) | Yes | Proposed |
-| ADR-012 | AI data-sharing policy | Data classification plus provider trust levels plus an explicit `ai.send` authorization | Before G | Yes | Proposed |
-| ADR-013 | Database ownership and migrations | Service is the only writer when running; transactional, version-gated migrations with automatic pre-migration backup | Before H1 | Yes | Proposed |
-| ADR-014 | Blob store | SHA-256 content-addressed files with write-then-rename, verified on read, garbage-collected by reference | Before H1 | Yes | Proposed |
-| ADR-015 | Plugin signing and trust store | ed25519 publisher keys, local trust store, local revocation list | Before C | Yes | Proposed |
-| ADR-016 | Network egress and DNS controls | Resolve, check, then connect; block non-public addresses unless a grant names them explicitly | Before F | Yes | Proposed |
-| ADR-017 | Portable workflow format and credential references | Versioned export; credentials referenced by alias and type and never exported; grants never exported | C (format), M (import mapping) | Yes | Proposed |
-| ADR-018 | Server-mode API and authentication | Optional headless server with token or OIDC authentication; desktop stays single-user | Before N1 | Yes | Proposed |
-| ADR-019 | Local vector store | Choose after a licence and security review in G | During G | Yes | Proposed |
-| ADR-020 | Cross-platform desktop UI testing | Run the existing in-app smoke suite in CI first; WebDriver optional later | B.1 | Yes | Proposed |
-| ADR-021 | Milestone sequence adjustment | Move the headless server part of N (N1) ahead of J2; run release signing as an independent track | Now (roadmap approval) | Yes | Proposed |
-| ADR-022 | Plugin SDK licensing and distribution | Owner decision; the repository is currently proprietary | Before C publishes the SDK | Yes (business) | Proposed |
-| ADR-023 | Supply-chain controls | `cargo-deny` (sources and licences) and SBOM in C; release attestations in the signing track | C, signing track | Yes | Proposed |
+| ADR-001 | Node registry and handler interface | `NodeDescriptor` plus `NodeHandler` trait; built-in nodes ported without behaviour change | Before C | Approved 2026-12-19 | Approved; not started |
+| ADR-002 | Third-party code runtime | WebAssembly components first; separately granted process runner; no in-process scripting | Before C (direction), I (build) | Approved 2026-12-19 | Approved; not started |
+| ADR-003 | Run storage model | Normalized `runs`, `node_runs` and snapshots, plus content-addressed blobs; JSON views stay compatible | Before H1 | Approved 2026-12-19 | Approved; not started |
+| ADR-004 | Executor ownership | Local per-user service owns execution, with an in-process fallback that claims through the same leases | Before H1 | Approved 2026-12-19 | Approved; not started |
+| ADR-005 | Grant model | Capability-bound grants: multiple grants per workflow, canonical capability fingerprints, migration that keeps or narrows scope | Before B.1 | Approved 2026-12-19 | Approved; not started |
+| ADR-006 | Desktop IPC surface | Scoped commands per capability plus native confirmations owned by Rust | B.1 (confirmations), C (scoping) | Approved 2026-12-19 | Approved; not started |
+| ADR-007 | Expression language | Spike against written criteria in D, then choose | During D | Approved 2026-12-19 | Approved; not started |
+| ADR-008 | Keyring 4 migration | Separate task in or after J1, with a test that reads back existing entries | J1 or later | Approved 2026-12-19 | Approved; not started |
+| ADR-009 | Tracing foundation placement | Minimal tracing in H1; advanced observability in K | Before H1 | Approved 2026-12-19 | Approved; not started |
+| ADR-010 | Who owns durable waits | D owns semantics and state, H1 owns durable timing infrastructure, E owns event sources | Before D | Approved 2026-12-19 | Approved; not started |
+| ADR-011 | Product maturity tiers | Three tiers (local-first, headless server, distributed). Distributed is optional and not needed for local-first maturity | Now (roadmap approval) | Approved 2026-12-19 | Approved; not started |
+| ADR-012 | AI data-sharing policy | Data classification plus provider trust levels plus an explicit `ai.send` authorization | Before G | Approved 2026-12-19 | Approved; not started |
+| ADR-013 | Database ownership and migrations | Service is the only writer when running; transactional, version-gated migrations with automatic pre-migration backup | Before H1 | Approved 2026-12-19 | Approved; not started |
+| ADR-014 | Blob store | SHA-256 content-addressed files with write-then-rename, verified on read, garbage-collected by reference | Before H1 | Approved 2026-12-19 | Approved; not started |
+| ADR-015 | Plugin signing and trust store | ed25519 publisher keys, local trust store, local revocation list | Before C | Approved 2026-12-19 | Approved; not started |
+| ADR-016 | Network egress and DNS controls | Resolve, check, then connect; block non-public addresses unless a grant names them explicitly | Before F | Approved 2026-12-19 | Approved; not started |
+| ADR-017 | Portable workflow format and credential references | Versioned export; credentials referenced by alias and type and never exported; grants never exported | C (format), M (import mapping) | Approved 2026-12-19 | Approved; not started |
+| ADR-018 | Server-mode API and authentication | Optional headless server with token or OIDC authentication; desktop stays single-user | Before N1 | Approved 2026-12-19 | Approved; not started |
+| ADR-019 | Local vector store | Choose after a licence and security review in G | During G | Approved 2026-12-19 | Approved; not started |
+| ADR-020 | Cross-platform desktop UI testing | Run the existing in-app smoke suite in CI first; WebDriver optional later | B.1 | Approved 2026-12-19 | Approved; not started |
+| ADR-021 | Milestone sequence adjustment | Move the headless server part of N (N1) ahead of J2; run release signing as an independent track | Now (roadmap approval) | Approved 2026-12-19 | Approved; not started |
+| ADR-022 | Plugin SDK licensing and distribution | Owner decision; the repository is currently proprietary | Before C publishes the SDK | Required (business) | Open |
+| ADR-023 | Supply-chain controls | `cargo-deny` (sources and licences) and SBOM in C; release attestations in the signing track | C, signing track | Approved 2026-12-19 | Approved; not started |
 
 ## Decision details
 
