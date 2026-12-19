@@ -19,8 +19,9 @@ impl Engine {
         workflow: &Workflow,
         node: &Node,
         env: &Value,
+        options: &expr::Options,
     ) -> Result<Value> {
-        let p = registry::resolve_expressions(&node.parameters, env);
+        let p = expr::resolve(&node.parameters, env, options).map_err(registry::make_permanent)?;
         if p.as_object()
             .context("HTTP parameters must be an object")?
             .keys()
@@ -86,13 +87,18 @@ impl Engine {
         let mut response = request
             .send()
             .await
-            .map_err(|e| anyhow::anyhow!("HTTP request failed: {}", e.without_url()))?;
+            .map_err(|e| transient(format!("HTTP request failed: {}", e.without_url())))?;
         let status = response.status();
         if status.is_redirection() {
             bail!("HTTP redirect refused; grant and request the destination explicitly")
         }
         if !status.is_success() {
-            bail!("HTTP status {}", status.as_u16())
+            let code = status.as_u16();
+            // Server errors, 408 and 429 may succeed later; other client errors will not.
+            if status.is_server_error() || code == 408 || code == 429 {
+                return Err(transient(format!("HTTP status {code}")));
+            }
+            bail!("HTTP status {code}")
         }
         if response.content_length().is_some_and(|n| n > LIMIT as u64) {
             bail!("HTTP response exceeds 1 MiB")
@@ -101,7 +107,7 @@ impl Engine {
         while let Some(chunk) = response
             .chunk()
             .await
-            .map_err(|e| anyhow::anyhow!("HTTP body failed: {}", e.without_url()))?
+            .map_err(|e| transient(format!("HTTP body failed: {}", e.without_url())))?
         {
             if bytes.len() + chunk.len() > LIMIT {
                 bail!("HTTP response exceeds 1 MiB")
@@ -121,13 +127,35 @@ impl Engine {
     }
 }
 
-use registry::{Capability, FnHandler, NodeContext, NodeDescriptor, NodeFuture};
+use registry::{Capability, Flow, FnHandler, NodeContext, NodeDescriptor, NodeFuture};
+
+/// Marks an HTTP failure that a retry may fix (network errors, 5xx, 408, 429).
+#[derive(Debug)]
+struct Transient(String);
+impl std::fmt::Display for Transient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for Transient {}
+fn transient(message: String) -> anyhow::Error {
+    anyhow::Error::new(Transient(message))
+}
 
 fn run_http(ctx: NodeContext<'_>) -> NodeFuture<'_> {
     Box::pin(async move {
         ctx.engine
-            .execute_http(ctx.workflow, ctx.node, ctx.env)
+            .execute_http(ctx.workflow, ctx.node, ctx.env, ctx.options)
             .await
+            // Everything except a transient failure is permanent: grants,
+            // parameters, limits and 4xx responses do not fix themselves.
+            .map_err(|e| {
+                if e.downcast_ref::<Transient>().is_some() {
+                    e
+                } else {
+                    registry::make_permanent(e)
+                }
+            })
     })
 }
 static HTTP: FnHandler = FnHandler(run_http);
@@ -142,6 +170,7 @@ pub(crate) const NODES: &[NodeDescriptor] = &[NodeDescriptor {
     ports: &["out"],
     capabilities: &[Capability::Http, Capability::Credential],
     pauses_for_approval: false,
+    flow: Flow::Plain,
     parameters: || {
         json!({"type": "object", "properties": {
             "url": {"title": "URL", "type": "string", "minLength": 1},

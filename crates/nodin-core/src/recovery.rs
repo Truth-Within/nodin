@@ -58,7 +58,7 @@ impl Engine {
         }
         recovery.push(event);
         r["status"] = json!("running");
-        for key in ["error", "finished", "waitingNode"] {
+        for key in ["error", "finished", "waitingNode", "waitingScope"] {
             r.as_object_mut().unwrap().remove(key);
         }
         self.checkpoint(&r)?;
