@@ -54,6 +54,19 @@ enum Action {
         #[command(subcommand)]
         command: PluginAction,
     },
+    /// Node types from the registry, including installed plugins.
+    Nodes {
+        #[command(subcommand)]
+        command: NodeAction,
+    },
+}
+#[derive(Subcommand)]
+enum NodeAction {
+    /// List every node type with version, category, ports and capabilities.
+    List,
+    /// Describe one node type (`kind`, `kind@version` or `plugin.<id>`),
+    /// including its parameter and output schemas.
+    Describe { kind: String },
 }
 #[derive(Subcommand)]
 enum CredentialAction {
@@ -351,6 +364,19 @@ async fn run() -> Result<()> {
             command: EngineAction::Stop,
         } => engine.stop_service()?,
         Action::Integrations { .. } => json!(engine.integrations()?),
+        Action::Nodes { command } => match command {
+            NodeAction::List => json!(engine
+                .node_catalog()?
+                .into_iter()
+                .map(|mut d| {
+                    let o = d.as_object_mut().unwrap();
+                    o.remove("parameters");
+                    o.remove("output");
+                    d
+                })
+                .collect::<Vec<_>>()),
+            NodeAction::Describe { kind } => engine.node_type(&kind)?,
+        },
         Action::Plugins { command } => match command {
             PluginAction::List => json!(engine.plugins()?),
             PluginAction::Remove { id } => engine.remove_plugin(&id)?,

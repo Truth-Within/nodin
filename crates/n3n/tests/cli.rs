@@ -520,3 +520,31 @@ fn doctor_reports_integrity_schema_and_refuses_newer_databases() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("newer than this binary supports"));
 }
+
+#[test]
+fn nodes_list_and_describe_come_from_the_registry() {
+    let dir = tempfile::tempdir().unwrap();
+    let call = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_n3n"))
+            .arg("--home")
+            .arg(dir.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let list = call(&["nodes", "list"]);
+    assert!(list.status.success());
+    let nodes: serde_json::Value = serde_json::from_slice(&list.stdout).unwrap();
+    assert_eq!(nodes.as_array().unwrap().len(), 13);
+    assert!(nodes[0].get("parameters").is_none());
+    let http = call(&["nodes", "describe", "http.request@1"]);
+    let http: serde_json::Value = serde_json::from_slice(&http.stdout).unwrap();
+    assert_eq!(
+        http["capabilities"],
+        serde_json::json!(["net.http", "credential.use"])
+    );
+    assert_eq!(http["parameters"]["properties"]["url"]["type"], "string");
+    assert!(!call(&["nodes", "describe", "http.request@2"])
+        .status
+        .success());
+}

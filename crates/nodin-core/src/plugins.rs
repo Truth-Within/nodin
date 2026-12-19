@@ -78,13 +78,34 @@ impl Engine {
         Ok(json!({"id":id,"removed":count>0}))
     }
     pub fn integrations(&self) -> Result<Vec<String>> {
-        let mut catalog: Vec<String> = TYPES.iter().map(|s| s.to_string()).collect();
+        let mut catalog: Vec<String> = types().iter().map(|s| s.to_string()).collect();
         for value in self.plugins()? {
             let p: Plugin = serde_json::from_value(value)?;
             p.validate()?;
             catalog.push(format!("plugin.{}", p.id));
         }
         Ok(catalog)
+    }
+    /// Every node type available to workflows: built-in descriptors, then
+    /// installed declarative plugins (which inherit their base node's
+    /// capabilities and can never add any).
+    pub fn node_catalog(&self) -> Result<Vec<Value>> {
+        let mut out: Vec<Value> = registry::descriptors().map(|d| d.describe()).collect();
+        for p in catalog(&self.db.lock().unwrap())?.values() {
+            out.push(plugin_type(p)?);
+        }
+        Ok(out)
+    }
+    /// Describe one node type (`kind`, `kind@version` or `plugin.<id>`).
+    pub fn node_type(&self, kind: &str) -> Result<Value> {
+        if let Some(id) = kind.strip_prefix("plugin.") {
+            let catalog = catalog(&self.db.lock().unwrap())?;
+            let p = catalog
+                .get(id)
+                .with_context(|| format!("Plugin '{id}' is not installed"))?;
+            return plugin_type(p);
+        }
+        Ok(registry::resolve(kind)?.describe())
     }
     pub fn validate_workflow(&self, workflow: &Workflow) -> Result<Vec<String>> {
         validate(&self.expand_plugins(workflow)?)
@@ -133,4 +154,24 @@ pub(crate) fn expand_with(
         }
     }
     Ok(result)
+}
+
+/// The catalogue entry of an installed plugin: its base node's description,
+/// with the plugin's defaults shown on the parameter schema.
+fn plugin_type(p: &Plugin) -> Result<Value> {
+    let base = registry::resolve(&p.base)?;
+    let mut entry = base.describe();
+    let mut schema = (base.parameters)();
+    for (key, value) in &p.parameters {
+        schema["properties"][key]["default"] = value.clone();
+    }
+    entry["type"] = json!(format!("plugin.{}", p.id));
+    entry["id"] = json!(format!("plugin.{}@1", p.id));
+    entry["version"] = json!(1);
+    entry["title"] = json!(p.name);
+    entry["category"] = json!("Plugins");
+    entry["description"] = json!(p.description);
+    entry["parameters"] = schema;
+    entry["plugin"] = json!({"id": p.id, "version": p.version, "base": base.type_id()});
+    Ok(entry)
 }
