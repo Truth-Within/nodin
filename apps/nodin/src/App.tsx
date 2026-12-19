@@ -24,6 +24,7 @@ import { Toolbar } from "./components/Toolbar";
 import { Sidebar } from "./components/Sidebar";
 import { WorkflowCanvas } from "./components/WorkflowCanvas";
 import { NodeInspector } from "./components/NodeInspector";
+import { JsonSchema } from "./components/SchemaForm";
 import { CredentialsPanel } from "./components/CredentialsPanel";
 import { HttpPermissionsPanel } from "./components/HttpPermissionsPanel";
 import { FolderPermissionsPanel } from "./components/FolderPermissionsPanel";
@@ -57,6 +58,7 @@ export function App() {
   const [name, setName] = useState("Untitled workflow");
   const [workflows, setWorkflows] = useState<WorkflowSummary[]>([]);
   const [library, setLibrary] = useState<string[]>([]);
+  const [schemas, setSchemas] = useState<Record<string, JsonSchema>>({});
   const [credentials, setCredentials] = useState<{ id: string }[]>([]);
   const [credentialGrants, setCredentialGrants] = useState<CredentialGrant[]>(
     [],
@@ -82,6 +84,9 @@ export function App() {
     setWorkflows(await rpc("list"));
     setRuns(await rpc("runs"));
     setLibrary(await rpc("integrations"));
+    const catalog =
+      await rpc<{ type: string; parameters: JsonSchema }[]>("node_catalog");
+    setSchemas(Object.fromEntries(catalog.map((d) => [d.type, d.parameters])));
     setPlugins(await rpc("plugins"));
     setFileGrants(await rpc("file_grants"));
     setHttpGrants(await rpc("http_grants"));
@@ -360,6 +365,7 @@ export function App() {
                     }
                   />
                   <NodeInspector
+                    schemas={schemas}
                     node={
                       nodes.find((n) => n.id === selected) as
                         FlowNode | undefined

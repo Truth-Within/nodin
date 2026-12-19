@@ -1,0 +1,25 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"nodin signed plugin package (ADR-015)",
+  "description":"signature.value = ed25519 over the bytes 'nodin-plugin-v2\\n' followed by contentHash. contentHash = lowercase hex SHA-256 of the manifest's canonical JSON (keys sorted, no whitespace) as the engine parses it. keyId = hex of the first 16 bytes of SHA-256(publicKey bytes).",
+  "type":"object",
+  "additionalProperties":false,
+  "required":["format","formatVersion","manifest","signature"],
+  "properties":{
+    "format":{"const":"nodin-plugin-package"},
+    "formatVersion":{"const":1},
+    "manifest":{"allOf":[{"$ref":"plugin.schema.json"},{"properties":{"schemaVersion":{"const":2}}}]},
+    "signature":{
+      "type":"object",
+      "additionalProperties":false,
+      "required":["algorithm","keyId","publicKey","contentHash","value"],
+      "properties":{
+        "algorithm":{"const":"ed25519"},
+        "keyId":{"type":"string","pattern":"^[0-9a-f]{32}$"},
+        "publicKey":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+        "contentHash":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+        "value":{"type":"string","pattern":"^[0-9a-f]{128}$"}
+      }
+    }
+  }
+}

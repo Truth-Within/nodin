@@ -8,6 +8,7 @@ import {
   TextField,
   ValueField,
 } from "./fields";
+import { JsonSchema, SchemaForm } from "./SchemaForm";
 
 type Params = Record<string, unknown>;
 type Props = {
@@ -15,6 +16,8 @@ type Props = {
   parameters: unknown;
   credentials: { id: string }[];
   onChange: (parameters: Params) => void;
+  /** Parameter schema from the node registry, for types without a form. */
+  schema?: JsonSchema;
 };
 
 const HTTP_METHODS = [
@@ -29,6 +32,7 @@ const HTTP_METHODS = [
 
 /** Node types with a typed form; others use the Advanced JSON editor. */
 export function hasForm(kind: string): boolean {
+  kind = kind.split("@")[0];
   return (
     [
       "trigger.manual",
@@ -44,7 +48,15 @@ export function hasForm(kind: string): boolean {
   );
 }
 
-export function NodeForm({ kind, parameters, credentials, onChange }: Props) {
+export function NodeForm({
+  kind: typeName,
+  parameters,
+  credentials,
+  onChange,
+  schema,
+}: Props) {
+  // Hand-written forms cover version 1 of each built-in type.
+  const kind = typeName.endsWith("@1") ? typeName.slice(0, -2) : typeName;
   const p: Params =
     parameters && typeof parameters === "object" && !Array.isArray(parameters)
       ? (parameters as Params)
@@ -232,6 +244,10 @@ export function NodeForm({ kind, parameters, credentials, onChange }: Props) {
           </>
         );
       }
+      if (schema?.properties)
+        return (
+          <SchemaForm schema={schema} parameters={p} onChange={onChange} />
+        );
       return (
         <Hint>
           This node type has no form. Use the Advanced JSON editor below.

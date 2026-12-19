@@ -379,7 +379,7 @@ Criteria are grouped by maturity level. A level is reached when every criterion 
 
 Living status, updated at the end of each milestone. Allowed values: *Not started*, *In progress*, *Implemented, not fully verified*, *Partially verified*, *Verified*, *Blocked*. A criterion is *Verified* only when every bullet is demonstrated under the rules in §2.0.
 
-Last update: 2026-12-19, end of Milestone B.1 (branch `feature/b1-stabilization`; CI run 50459986526 ran tests, clippy and the desktop smoke on all four targets).
+Last update: 2026-12-19, end of Milestone C (branch `feature/c-registry`). Hosted CI last ran at `f6fee6a` (4 targets + cargo-audit, green), which included the registry, trust and portable engine tests. Runs from `12971ad` on were refused by GitHub for account billing, so the desktop IPC work and the final C changes are verified locally only (evidence/milestone-c-validation.txt) and are not counted as verified.
 
 | Criterion | Status | Evidence and what remains |
 |---|---|---|
@@ -392,21 +392,21 @@ Last update: 2026-12-19, end of Milestone B.1 (branch `feature/b1-stabilization`
 | LF-7 | Not started | E. |
 | LF-8 | Not started | E. |
 | LF-9 | Not started | H1. |
-| LF-10 | In progress | B.1: granting folder, HTTP and credential access, deleting a workflow and deleting a credential go through dedicated Rust commands with native confirmations; their `engine_call` methods were removed; declined confirmations are covered by the desktop smoke in CI on all three OSes. Remaining (C): remove `engine_call`, confirm plugin removal, and the script-injection test. |
-| LF-11 | Partially verified | `npm audit` and `cargo audit` report 0 vulnerabilities; three informational unmaintained warnings (zbus_names, zvariant, zvariant_derive via keyring) have a written rationale with review date 2027-03-19 (docs/development/security-audit.md). No `cargo-deny`, no SBOM (C, S). |
-| LF-12 | Partially verified | Every listed bullet has a test in CI (`crates/nodin-core/tests/grants.rs`): layout, label and description edits keep grants; path, URL origin, method, credential and capability-set changes invalidate or narrow them; never-wider migration property test; several grants per workflow. Remaining (C): capability sets declared by the node registry rather than derived from built-in node types; method grants are per exact method (stricter than a method class). |
+| LF-10 | Implemented, not fully verified | C: `engine_call` is removed and every webview operation is its own command; granting, deleting and plugin removal (and unsigned plugin install) need Rust-owned native confirmation. The desktop smoke injects calls from the webview script context: the removed bridge and the old grant/delete commands are unreachable, and sensitive commands with no confirmation answer change nothing (33/33 locally). Remaining: the smoke run in hosted CI on all three OSes, blocked by GitHub billing. |
+| LF-11 | Partially verified | `npm audit` and `cargo audit` report 0 vulnerabilities; three unmaintained warnings (zbus_names, zvariant, zvariant_derive via keyring) have a dated rationale (review 2027-03-19). C added `cargo deny` (sources, licences) and per-build CycloneDX SBOM artifacts, verified locally including negative cases (docs/development/supply-chain.md); not yet run in hosted CI (billing). Remaining: CI runs; SBOM published with each release (S). |
+| LF-12 | Verified | All bullets are covered by tests that ran in hosted CI (B.1 run 50459986526; `f6fee6a` on this branch): fingerprints over registry-declared capabilities with byte-identical golden values (`tests/registry.rs`); layout, label and description edits keep grants; path, origin, method, credential alias and capability-set changes invalidate or narrow them; never-wider migration property test; several grants per workflow (`tests/grants.rs`). Method grants are bound to the exact method, which is stricter than a method class: any class change invalidates. |
 | LF-13 | Not started | H1, K. |
 | LF-14 | Partially verified | Append-only `audit_events` with triggers; tests in CI prove grant, plugin and deletion events write records and that records cannot be updated or deleted; credential events are covered by the opt-in keystore test (run locally, not in CI). Remaining: keystore test in CI (J1), export (K). |
 | LF-15 | Partially verified | Older binaries refuse newer schemas, and a failed migration rolls back completely with an automatic `VACUUM INTO` backup taken first (tests in CI). Remaining (H1): paged history, retention sweep, `n3n backup`/`restore` round trip. |
 | LF-16 | Partially verified | The desktop smoke suite (29 checks) runs in CI on Linux, Windows and macOS for every push; it proves the close guard prompts with unsaved edits, the focus trap and live refresh by polling. Remaining (H1): live refresh from service events, close-guard coverage of active runs in the smoke suite. |
 | LF-17 | Not started | K. |
-| LF-18 | Not started | M (format in C). |
+| LF-18 | Partially verified | Format part (C), tested in hosted CI at `f6fee6a` (`tests/portable.rs`): export/import round-trips with credential aliases; the export contains no secrets, grants, folder paths or history; missing aliases are reported on import. Remaining (M): version list, diff and rollback with an audit event. |
 | LF-19 | Not started | L. |
 | LF-20 | Not started | O. |
 | LF-21 | Not started | S. Checksums and provenance files exist; nothing is signed. |
-| DE-1 | Not started | C. |
-| DE-2 | Not started | C, H1. |
-| DE-3 | Not started | C. |
+| DE-1 | Implemented, not fully verified | All 13 built-in types are served by the registry with a JSON Schema, a hand-written or schema-generated form, and generated documentation (`n3n nodes docs`, committed as docs/workflow-engine/node-reference.md with a freshness test). `tests/golden_outputs.rs` reproduces outputs recorded with the pre-registry engine (main `0560abd`). Remaining: the golden and docs tests and the schema-form smoke check in hosted CI (billing). |
+| DE-2 | Partially verified | Types are versioned `type@version` and pinned in run records (tested in hosted CI at `f6fee6a`); the expression-language version is pinned too and a newer version or unknown pinned type is refused before any state change (local only). Remaining: CI run; re-running historical snapshots after an engine upgrade on the deterministic fixture set (H1). |
+| DE-3 | Implemented, not fully verified | Signed packages (ed25519); the engine refuses tampered packages, untrusted or revoked keys and revoked plugins, at install and again before run, approve and resume (`tests/trust.rs`, hosted CI at `f6fee6a`). The trust store is listed and edited with `n3n trust`. Unsigned manifests install only with explicit development-mode consent (`--allow-unsigned`, native desktop confirmation), tested locally. Remaining: hosted CI for the consent tests (billing). |
 | DE-4 | Not started | I. |
 | DE-5 | Not started | I. |
 | DE-6 | Not started | I. |
@@ -432,4 +432,4 @@ Last update: 2026-12-19, end of Milestone B.1 (branch `feature/b1-stabilization`
 | DX-1 | Not started | N2 (optional). |
 | DX-2 | Not started | N2 (optional). |
 
-**Summary:** 0 of 48 verified; 6 partially verified (LF-4, LF-11, LF-12, LF-14, LF-15, LF-16); 1 in progress (LF-10); 41 not started; none blocked. Tier 1 (local-first production) needs all 21 LF criteria. Tier 2 and Tier 3 are not prerequisites for Tier 1.
+**Summary:** 1 of 48 verified (LF-12); 7 partially verified (LF-4, LF-11, LF-14, LF-15, LF-16, LF-18, DE-2); 3 implemented, not fully verified (LF-10, DE-1, DE-3) pending hosted CI, which GitHub billing currently blocks; 37 not started; none blocked by design. Tier 1 (local-first production) needs all 21 LF criteria. Tier 2 and Tier 3 are not prerequisites for Tier 1.

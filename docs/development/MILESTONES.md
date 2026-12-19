@@ -131,3 +131,57 @@ Branch `feature/b1-stabilization` from main `1d8bd70`, under the owner's full im
 8. Tests: 53 engine/CLI tests (11 grant tests), 2 opt-in keystore tests, 11 frontend unit tests, 29 desktop smoke checks.
 
 Evidence: evidence/milestone-b1-validation.txt. Known limits: `engine_call` still exists for non-sensitive methods (removed in C); method grants are per exact method, not per method class; audit export is Milestone K.
+
+## Milestone C: platform foundations — 2026-12-19 (Claude Code)
+
+Branch `feature/c-registry` from main `0560abd`, under the owner's full implementation authorization. The work implements these approved register entries:
+
+- ADR-001 (node registry);
+- ADR-006 (scoped IPC, completed);
+- ADR-015 (signed plugins, trust and revocation);
+- ADR-017 (portable format);
+- ADR-023 (supply chain);
+- ADR-002 (spike record only).
+
+1. **Node registry** (`registry.rs`):
+   - descriptors and handlers for all 13 built-in types;
+   - `kind@version` resolution, and run pinning through `nodeTypes`;
+   - parameter schemas checked on save;
+   - grant capability uses derived from descriptors, with byte-identical fingerprints (golden test);
+   - `n3n nodes list|describe`.
+2. **Signed plugins** (`trust.rs`, schema 8):
+   - ed25519 packages over a domain-separated canonical content hash;
+   - a trust store and a revocation list for plugin ids and keys;
+   - checks at install, catalogue, run, approve and resume, before any state change;
+   - publisher CLI (`keygen` writes the key file with mode 0600 and never overwrites one; `sign`);
+   - SDK schemas for manifests and packages.
+3. **Portable export envelope v1** (`portable.rs`): no secrets, grants, paths or history; imports report credential aliases as mapped or missing.
+4. **Desktop:**
+   - `engine_call` removed in favour of one Tauri command per operation;
+   - native confirmation for plugin removal;
+   - plugin trust labels;
+   - forms generated from parameter schemas.
+5. **Acceptance gaps closed within C:**
+   - unsigned manifests need explicit development-mode consent (`--allow-unsigned`, or a native desktop confirmation) (DE-3);
+   - runs pin the expression-language version (DE-2);
+   - a golden test against the pre-registry engine (DE-1);
+   - `n3n nodes docs` generates the committed node reference (DE-1).
+6. **Supply chain:** `deny.toml`, `scripts/check_pins.py` and a `supply-chain` job; per-target CycloneDX SBOM artifacts.
+7. **WASM spike:** wasmtime 51 adopted for Milestone I (fuel, epoch and memory limits; no ambient authority).
+8. **Tests:**
+   - 75 engine and CLI tests, of which 22 are new: registry 10, golden outputs 1, trust 6, portable 3, CLI 2;
+   - 2 opt-in keystore tests;
+   - 11 frontend unit tests;
+   - 33 desktop smoke checks (4 new, including the LF-10 bridge-removal probe).
+
+Security finding during the milestone: RUSTSEC-2026-0620 in curve25519-dalek 4.1.3, pulled in by ed25519-dalek 2. It was fixed by moving to ed25519-dalek 3 before any release.
+
+Hosted CI from commit `12971ad` onward was refused by GitHub because of account billing. That is an owner action. The last hosted green run is `f6fee6a`.
+
+Evidence: evidence/milestone-c-validation.txt, evidence/desktop-smoke-c.json, evidence/wasm-runtime-spike.txt.
+
+Known limits:
+
+- plugins are still data-only;
+- there is no remote revocation feed;
+- SDK licensing and publication wait on ADR-022 (owner decision).

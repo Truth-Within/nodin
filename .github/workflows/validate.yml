@@ -74,6 +74,23 @@ jobs:
           path: desktop-smoke-report.json
           if-no-files-found: warn
       - run: npm audit --audit-level=high
+      # CycloneDX SBOMs for this build (ADR-023): every workspace crate for this target,
+      # and the npm packages bundled into the desktop webview.
+      - name: Generate SBOMs
+        shell: bash
+        run: |
+          cargo install cargo-cyclonedx --locked --version 0.5.10
+          cargo cyclonedx -f json --spec-version 1.6 --target ${{ matrix.target }} --override-filename sbom
+          mkdir -p sbom
+          for crate in crates/n3n crates/nodin-core apps/nodin/src-tauri; do
+            mv "$crate/sbom.json" "sbom/$(basename "$crate")-${{ matrix.target }}.cdx.json"
+          done
+          npm sbom --sbom-format cyclonedx --omit dev > "sbom/npm-webview.cdx.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom-${{ matrix.target }}
+          path: sbom/
+          if-no-files-found: error
       - run: cargo build -p n3n --release --locked --target ${{ matrix.target }}
       - name: Native executable runtime check
         shell: bash

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { rpc } from "./api";
 const pause = () => new Promise((r) => setTimeout(r, 100));
 async function until(test: () => boolean) {
   for (let i = 0; i < 100; i++) {
@@ -99,23 +100,17 @@ export async function runSmoke() {
         document.querySelector('[role="status"]')?.textContent ===
         "Execution succeeded",
     );
-    await invoke("engine_call", {
-      method: "save",
-      payload: {
-        schemaVersion: 1,
-        id: "smoke-approval",
-        name: "Approval test",
-        nodes: [
-          { id: "approve", type: "flow.approval" },
-          { id: "end", type: "data.set", parameters: { value: "approved" } },
-        ],
-        connections: [{ from: "approve", to: "end", port: "out" }],
-      },
+    await rpc("save", {
+      schemaVersion: 1,
+      id: "smoke-approval",
+      name: "Approval test",
+      nodes: [
+        { id: "approve", type: "flow.approval" },
+        { id: "end", type: "data.set", parameters: { value: "approved" } },
+      ],
+      connections: [{ from: "approve", to: "end", port: "out" }],
     });
-    await invoke("engine_call", {
-      method: "run",
-      payload: { id: "smoke-approval", input: null },
-    });
+    await rpc("run", { id: "smoke-approval", input: null });
     Array.from(document.querySelectorAll("button"))
       .find((b) => b.textContent === "Refresh")!
       .click();
@@ -135,10 +130,7 @@ export async function runSmoke() {
           b.textContent?.startsWith("Approve and resume smoke-approval"),
         ),
     );
-    const history = await invoke<unknown[]>("engine_call", {
-      method: "runs",
-      payload: {},
-    });
+    const history = await rpc<unknown[]>("runs", {});
     const hello = history.find(
       (r: any) => r.workflow_id === "rust-hello",
     ) as any;
@@ -164,6 +156,16 @@ export async function runSmoke() {
     );
     manifest.dispatchEvent(new Event("input", { bubbles: true }));
     await pause();
+    // DE-3: an unsigned manifest needs explicit native consent; declining
+    // installs nothing.
+    await invoke("smoke_dialogs", { answers: [false] });
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.textContent === "Install integration")!
+      .click();
+    await until(() => statusText() === "Unsigned integration not installed");
+    if ((await rpc<any[]>("plugins")).some((p: any) => p.id === "smoke-plugin"))
+      throw new Error("Declined unsigned plugin was installed");
+    await invoke("smoke_dialogs", { answers: [true] });
     Array.from(document.querySelectorAll("button"))
       .find((b) => b.textContent === "Install integration")!
       .click();
@@ -172,21 +174,50 @@ export async function runSmoke() {
         (b) => b.textContent === "plugin.smoke-plugin",
       ),
     );
-    await invoke("engine_call", {
-      method: "save",
-      payload: {
-        schemaVersion: 1,
-        id: "plugin-smoke",
-        name: "Plugin smoke",
-        nodes: [{ id: "n", type: "plugin.smoke-plugin" }],
-      },
+    await rpc("save", {
+      schemaVersion: 1,
+      id: "plugin-smoke",
+      name: "Plugin smoke",
+      nodes: [{ id: "n", type: "plugin.smoke-plugin" }],
     });
-    const pluginRun = await invoke<any>("engine_call", {
-      method: "run",
-      payload: { id: "plugin-smoke", input: null },
+    const pluginRun = await rpc<any>("run", {
+      id: "plugin-smoke",
+      input: null,
     });
     if (pluginRun.nodes.n.output !== 42)
       throw new Error("Installed plugin did not execute");
+    // A plugin node gets a form generated from its registry schema.
+    buttonNamed("Refresh").click();
+    await until(() =>
+      Array.from(select.options).some((o) => o.value === "plugin-smoke"),
+    );
+    setter.call(select, "plugin-smoke");
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await until(() => canvasNodes().length === 1);
+    clickElement(canvasNodes()[0]);
+    await until(() => {
+      try {
+        return !!labelled("Value");
+      } catch {
+        return false;
+      }
+    });
+    if (!document.body.textContent?.includes("Generated from the node type"))
+      throw new Error("Plugin node has no schema-generated form");
+    // Installed plugins are labelled with their trust state.
+    if (
+      !Array.from(document.querySelectorAll(".trust")).some(
+        (t) => t.textContent === "Local unsigned, data only",
+      )
+    )
+      throw new Error("Plugin trust label missing");
+    // Removal asks first; declining keeps the plugin.
+    await invoke("smoke_dialogs", { answers: [false] });
+    Array.from(document.querySelectorAll("button"))
+      .find((b) => b.textContent === "Remove smoke-plugin")!
+      .click();
+    await until(() => statusText() === "Integration kept");
+    await invoke("smoke_dialogs", { answers: [true] });
     Array.from(document.querySelectorAll("button"))
       .find((b) => b.textContent === "Remove smoke-plugin")!
       .click();
@@ -196,9 +227,9 @@ export async function runSmoke() {
           (b) => b.textContent === "plugin.smoke-plugin",
         ),
     );
-    const waiting = await invoke<any>("engine_call", {
-      method: "run",
-      payload: { id: "smoke-approval", input: null },
+    const waiting = await rpc<any>("run", {
+      id: "smoke-approval",
+      input: null,
     });
     Array.from(document.querySelectorAll("button"))
       .find((b) => b.textContent === "Refresh")!
@@ -217,40 +248,88 @@ export async function runSmoke() {
           b.textContent?.startsWith("Cancel smoke-approval"),
         ),
     );
-    const cancelledHistory = await invoke<any[]>("engine_call", {
-      method: "runs",
-      payload: {},
-    });
+    const cancelledHistory = await rpc<any[]>("runs", {});
     if (
       cancelledHistory.find((r) => r.id === waiting.id)?.status !== "cancelled"
     )
       throw new Error("UI cancellation did not persist");
-    const grants = await invoke<any[]>("engine_call", {
-      method: "file_grants",
-      payload: {},
-    });
+    const grants = await rpc<any[]>("file_grants", {});
     const root = grants.find((g) => g.workflow === "rust-hello")?.root;
     if (!root)
       throw new Error(
         "Filesystem smoke fixture requires a rust-hello folder grant",
       );
-    await invoke("engine_call", {
-      method: "save",
-      payload: {
-        schemaVersion: 1,
-        id: "smoke-files",
-        name: "Filesystem smoke",
-        nodes: [
-          {
-            id: "create",
-            type: "file.create",
-            parameters: {
-              path: "desktop-created.txt",
-              text: "Created through nodin desktop",
-            },
+    // LF-10 injection test: script in the web view cannot reach a generic
+    // engine bridge, and the scoped commands that grant access or delete
+    // data refuse without a user's answer in the native dialog.
+    let bridgeRefused = false;
+    try {
+      await invoke("engine_call", {
+        method: "grant_files",
+        payload: { id: "rust-hello", root, write: true },
+      });
+    } catch {
+      bridgeRefused = true;
+    }
+    if (!bridgeRefused) throw new Error("engine_call is still reachable");
+    for (const legacy of ["grant_files", "credential_grant", "delete"]) {
+      let refused = false;
+      try {
+        await invoke(legacy, { id: "rust-hello", root, write: true });
+      } catch {
+        refused = true;
+      }
+      if (!refused) throw new Error("Unscoped command reachable: " + legacy);
+    }
+    await invoke("smoke_dialogs", { answers: [], folder: root });
+    const injected = [
+      await invoke<any>("grant_folder", {
+        workflow: "rust-hello",
+        alias: "injected",
+        write: true,
+      }),
+      await invoke<any>("grant_http", {
+        workflow: "rust-hello",
+        origin: "https://attacker.invalid",
+        methods: ["POST"],
+      }),
+      await invoke<any>("delete_workflow", { workflow: "rust-hello" }),
+      await invoke<any>("plugin_remove", { id: "absent" }),
+    ];
+    if (!injected.every((r) => r?.cancelled === true))
+      throw new Error("Unanswered confirmation did not decline");
+    const afterInjection = await rpc<any[]>("grants", {
+      workflow: "rust-hello",
+    });
+    if (
+      afterInjection.some(
+        (g) => g.alias === "injected" || g.alias === "https://attacker.invalid",
+      ) ||
+      !(await rpc<any[]>("list")).some((w) => w.id === "rust-hello")
+    )
+      throw new Error("Injected script changed access or data");
+    // The editor library comes from the node registry.
+    const catalog = await rpc<any[]>("node_catalog");
+    const http = catalog.find((d) => d.id === "http.request@1");
+    if (
+      catalog.length < 13 ||
+      http?.capabilities?.join(",") !== "net.http,credential.use"
+    )
+      throw new Error("Registry catalogue unavailable");
+    await rpc("save", {
+      schemaVersion: 1,
+      id: "smoke-files",
+      name: "Filesystem smoke",
+      nodes: [
+        {
+          id: "create",
+          type: "file.create",
+          parameters: {
+            path: "desktop-created.txt",
+            text: "Created through nodin desktop",
           },
-        ],
-      },
+        },
+      ],
     });
     Array.from(document.querySelectorAll("button"))
       .find((b) => b.textContent === "Refresh")!
@@ -277,12 +356,9 @@ export async function runSmoke() {
     buttonNamed("Save, choose folder and grant access").click();
     await until(() => statusText() === "Folder access not granted");
     const ownFolderGrants = async () =>
-      (
-        await invoke<any[]>("engine_call", {
-          method: "file_grants",
-          payload: {},
-        })
-      ).filter((g) => g.workflow === "smoke-files");
+      (await rpc<any[]>("file_grants", {})).filter(
+        (g) => g.workflow === "smoke-files",
+      );
     if ((await ownFolderGrants()).length !== 0)
       throw new Error("A declined confirmation granted folder access");
     await invoke("smoke_dialogs", { answers: [true], folder: root });
@@ -298,22 +374,19 @@ export async function runSmoke() {
     )
       throw new Error("Folder grant not stored as confirmed");
     // A presentation-only edit (move and rename) keeps the grant valid.
-    const filesDef = await invoke<any>("engine_call", {
-      method: "get",
-      payload: { id: "smoke-files" },
-    });
+    const filesDef = await rpc<any>("get", { id: "smoke-files" });
     filesDef.name = "Filesystem smoke (moved)";
     filesDef.nodes[0].position = { x: 321, y: 123 };
-    await invoke("engine_call", { method: "save", payload: filesDef });
+    await rpc("save", filesDef);
     if ((await ownFolderGrants())[0]?.state !== "valid")
       throw new Error("Moving or renaming invalidated the folder grant");
     // Changing what a node accesses invalidates it; restoring revalidates.
     filesDef.nodes[0].parameters.path = "elsewhere.txt";
-    await invoke("engine_call", { method: "save", payload: filesDef });
+    await rpc("save", filesDef);
     if ((await ownFolderGrants())[0]?.state !== "invalid")
       throw new Error("An access change did not invalidate the folder grant");
     filesDef.nodes[0].parameters.path = "desktop-created.txt";
-    await invoke("engine_call", { method: "save", payload: filesDef });
+    await rpc("save", filesDef);
     if ((await ownFolderGrants())[0]?.state !== "valid")
       throw new Error("Restoring the approved access did not revalidate");
     buttonNamed("Refresh").click();
@@ -337,27 +410,21 @@ export async function runSmoke() {
         document.querySelector('[role="status"]')?.textContent ===
         "Folder grant revoked",
     );
-    const httpGrants = await invoke<any[]>("engine_call", {
-      method: "http_grants",
-      payload: {},
-    });
+    const httpGrants = await rpc<any[]>("http_grants", {});
     const origin = httpGrants.find((g) => g.workflow === "rust-hello")?.origin;
     if (!origin)
       throw new Error("HTTP smoke requires a rust-hello origin grant");
-    await invoke("engine_call", {
-      method: "save",
-      payload: {
-        schemaVersion: 1,
-        id: "smoke-http",
-        name: "HTTP smoke",
-        nodes: [
-          {
-            id: "request",
-            type: "http.request",
-            parameters: { url: origin + "/", method: "GET" },
-          },
-        ],
-      },
+    await rpc("save", {
+      schemaVersion: 1,
+      id: "smoke-http",
+      name: "HTTP smoke",
+      nodes: [
+        {
+          id: "request",
+          type: "http.request",
+          parameters: { url: origin + "/", method: "GET" },
+        },
+      ],
     });
     Array.from(document.querySelectorAll("button"))
       .find((b) => b.textContent === "Refresh")!
@@ -390,10 +457,7 @@ export async function runSmoke() {
         document.querySelector('[role="status"]')?.textContent ===
         "Execution succeeded",
     );
-    const httpHistory = await invoke<any[]>("engine_call", {
-      method: "runs",
-      payload: {},
-    });
+    const httpHistory = await rpc<any[]>("runs", {});
     const httpRun = httpHistory.find((r) => r.workflow_id === "smoke-http");
     if (httpRun?.nodes?.request?.output?.json?.nodin !== "http-smoke")
       throw new Error("Desktop HTTP response mismatch");
@@ -457,24 +521,21 @@ export async function runSmoke() {
     buttonNamed(`Delete credential ${credentialId}`).click();
     await until(() => statusText() === "Credential deleted");
     pendingCredential = null;
-    await invoke("engine_call", {
-      method: "save",
-      payload: {
-        schemaVersion: 1,
-        id: "smoke-recovery",
-        name: "Recovery smoke",
-        nodes: [
-          {
-            id: "read",
-            type: "file.read",
-            parameters: { path: "desktop-created.txt" },
-          },
-        ],
-      },
+    await rpc("save", {
+      schemaVersion: 1,
+      id: "smoke-recovery",
+      name: "Recovery smoke",
+      nodes: [
+        {
+          id: "read",
+          type: "file.read",
+          parameters: { path: "desktop-created.txt" },
+        },
+      ],
     });
-    const failedRun = await invoke<any>("engine_call", {
-      method: "run",
-      payload: { id: "smoke-recovery", input: null },
+    const failedRun = await rpc<any>("run", {
+      id: "smoke-recovery",
+      input: null,
     });
     if (failedRun.status !== "failed")
       throw new Error("Recovery fixture should fail without a grant");
@@ -507,10 +568,7 @@ export async function runSmoke() {
         document.querySelector('[role="status"]')?.textContent ===
         "Resumed execution succeeded",
     );
-    const recoveredHistory = await invoke<any[]>("engine_call", {
-      method: "runs",
-      payload: {},
-    });
+    const recoveredHistory = await rpc<any[]>("runs", {});
     const recovered = recoveredHistory.find((r) => r.id === failedRun.id);
     if (recovered?.recoveries?.length !== 1 || recovered.status !== "succeeded")
       throw new Error("Recovery history not persisted");
@@ -588,10 +646,7 @@ export async function runSmoke() {
       throw new Error("Edge labels missing: " + labels.join(","));
     buttonNamed("Run workflow").click();
     await until(() => statusText() === "Execution succeeded");
-    const branchHistory = await invoke<any[]>("engine_call", {
-      method: "runs",
-      payload: {},
-    });
+    const branchHistory = await rpc<any[]>("runs", {});
     const branchRun = branchHistory.find(
       (r) => r.workflow?.name === "UI branch smoke",
     );
@@ -599,10 +654,7 @@ export async function runSmoke() {
     const ifId = ifNode.dataset.id!;
     const yesId = yesNode.dataset.id!;
     const noId = noNode.dataset.id!;
-    const savedBranch = await invoke<any>("engine_call", {
-      method: "get",
-      payload: { id: branchRun.workflow_id },
-    });
+    const savedBranch = await rpc<any>("get", { id: branchRun.workflow_id });
     const portTo = (to: string) =>
       savedBranch.connections.find((c: any) => c.from === ifId && c.to === to)
         ?.port;
@@ -674,17 +726,14 @@ export async function runSmoke() {
       )
     )
       throw new Error("Run details do not show the skipped branch");
-    const afterInspect = await invoke<any>("engine_call", {
-      method: "get",
-      payload: { id: branchRun.workflow_id },
-    });
+    const afterInspect = await rpc<any>("get", { id: branchRun.workflow_id });
     if (JSON.stringify(afterInspect) !== versionsBefore || dirtyText() !== "")
       throw new Error("Inspecting runs changed the workflow");
     // Inspector approval and cancellation controls.
     for (const decision of ["approve", "cancel"]) {
-      const pending = await invoke<any>("engine_call", {
-        method: "run",
-        payload: { id: "smoke-approval", input: null },
+      const pending = await rpc<any>("run", {
+        id: "smoke-approval",
+        input: null,
       });
       buttonNamed("Refresh").click();
       await until(() => !!runItem(pending.id));
@@ -755,10 +804,7 @@ export async function runSmoke() {
     );
     if (statusText() !== "Not saved: the workflow is not valid")
       throw new Error("Validation failure not reported: " + statusText());
-    const unchanged = await invoke<any>("engine_call", {
-      method: "get",
-      payload: { id: branchRun.workflow_id },
-    });
+    const unchanged = await rpc<any>("get", { id: branchRun.workflow_id });
     if (JSON.stringify(unchanged) !== versionsBefore)
       throw new Error("An invalid workflow was saved");
     setField(labelled<HTMLInputElement>("Attempts"), "2");
@@ -787,9 +833,9 @@ export async function runSmoke() {
     buttonNamed("Delete").click();
     await until(() => statusText() === '"UI branch smoke" was not deleted');
     if (
-      !(
-        await invoke<any[]>("engine_call", { method: "list", payload: {} })
-      ).some((w) => w.id === branchRun.workflow_id)
+      !(await rpc<any[]>("list", {})).some(
+        (w) => w.id === branchRun.workflow_id,
+      )
     )
       throw new Error("A declined confirmation deleted the workflow");
     await invoke("smoke_dialogs", { answers: [true] });
@@ -798,16 +844,10 @@ export async function runSmoke() {
     if (!statusText().includes("grants revoked (folders 1, HTTP 1"))
       throw new Error("Deletion summary wrong: " + statusText());
     const afterDelete = {
-      list: await invoke<any[]>("engine_call", { method: "list", payload: {} }),
-      files: await invoke<any[]>("engine_call", {
-        method: "file_grants",
-        payload: {},
-      }),
-      http: await invoke<any[]>("engine_call", {
-        method: "http_grants",
-        payload: {},
-      }),
-      runs: await invoke<any[]>("engine_call", { method: "runs", payload: {} }),
+      list: await rpc<any[]>("list", {}),
+      files: await rpc<any[]>("file_grants", {}),
+      http: await rpc<any[]>("http_grants", {}),
+      runs: await rpc<any[]>("runs", {}),
     };
     const gone = (rows: any[], key: string) =>
       !rows.some((r) => r[key] === branchRun.workflow_id);
@@ -828,10 +868,7 @@ export async function runSmoke() {
       throw new Error("Editor still shows the deleted workflow");
     await until(() => !!runItem(branchRun.id));
     // Grants and audit are visible through the shared engine.
-    const audit = await invoke<any[]>("engine_call", {
-      method: "audit",
-      payload: { limit: 500 },
-    });
+    const audit = await rpc<any[]>("audit", { limit: 500 });
     for (const action of [
       "grant.created",
       "grant.revoked",
@@ -842,18 +879,12 @@ export async function runSmoke() {
       if (!audit.some((e) => e.action === action && e.actor === "desktop"))
         throw new Error("Missing desktop audit event " + action);
     // Live refresh: a waiting run approved outside the UI updates by itself.
-    const live = await invoke<any>("engine_call", {
-      method: "run",
-      payload: { id: "smoke-approval", input: null },
-    });
+    const live = await rpc<any>("run", { id: "smoke-approval", input: null });
     buttonNamed("Refresh").click();
     await until(
       () => !!runItem(live.id)?.classList.contains("status-waiting_approval"),
     );
-    await invoke("engine_call", {
-      method: "approve",
-      payload: { id: live.id },
-    });
+    await rpc("approve", { id: live.id });
     await until(
       () => !!runItem(live.id)?.classList.contains("status-succeeded"),
     );
@@ -914,7 +945,7 @@ export async function runSmoke() {
           "Rust execution succeeded",
           "shared SQLite history inspected",
           "approval button resumes persisted checkpoint",
-          "desktop installs declarative plugin and refreshes node library",
+          "desktop installs declarative plugin only after native consent for an unsigned manifest (declining installs nothing) and refreshes node library",
           "installed plugin executes through shared Rust engine",
           "desktop removes plugin and refreshes node library",
           "desktop cancels waiting execution and persists cancelled status",
@@ -936,6 +967,10 @@ export async function runSmoke() {
           "deleting connected nodes asks first; focus is trapped in the dialog and Escape cancels",
           "closing with unsaved changes asks through the close guard and declining keeps the window open",
           "execution history refreshes live while a run is waiting, without pressing Refresh",
+          "no generic engine bridge: engine_call and the old grant/delete commands are unreachable; unanswered native confirmations decline, so injected script cannot grant access or delete data",
+          "plugins show their trust label; removing a plugin needs native confirmation and declining keeps it",
+          "the editor reads the node registry catalogue with capability declarations",
+          "a plugin node gets a parameter form generated from its registry schema",
         ],
       },
     });

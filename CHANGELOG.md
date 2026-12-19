@@ -5,6 +5,11 @@ All versions are development previews. Nothing here is a stable or signed releas
 ## Unreleased — 0.2.0-dev.1 (Rust native architecture)
 
 ### Security
+- Signed plugin packages (schema 8, ADR-015): schema-2 manifests install only from ed25519-signed packages whose key is in the local trust store; `n3n plugins keygen|sign|revoke|unrevoke|revocations` and `n3n trust list|add|remove|revoke|unrevoke`. Revoked or untrusted plugins are blocked at install, in the catalogue, and before run, approval and resume change any state.
+- Unsigned plugin manifests are a development mode (DE-3): `n3n plugins install` needs `--allow-unsigned` and the desktop asks for native confirmation. Already-installed unsigned plugins keep working.
+- Scoped desktop IPC (ADR-006 complete): the generic `engine_call` command is removed; the webview calls one named command per operation, and plugin removal now needs native confirmation.
+- Supply-chain controls (ADR-023): `cargo deny` (crate sources, licence allowlist, wildcards), `scripts/check_pins.py` (exact npm pins, registry-only lockfile with integrity hashes, crates.io-only Cargo.lock, published actions) and per-target CycloneDX SBOM artifacts. See docs/development/supply-chain.md.
+- RUSTSEC-2026-0620 (curve25519-dalek 4.1.3) avoided by building plugin signing on ed25519-dalek 3 / curve25519-dalek 5.1; it never reached a release.
 - Capability-bound grants (schema 7, ADR-005): a workflow can hold several folder, HTTP and credential grants. Each is bound to a fingerprint of the node uses that need it, so layout and label edits keep it valid while access changes need review. The migration from schema 6 keeps every scope identical and never widens access.
 - Granting access, deleting a workflow and deleting a credential in the desktop now require a native confirmation owned by Rust; folders come from the native picker, not from web-view input (ADR-006, first step). The corresponding methods were removed from the generic `engine_call` bridge.
 - Database schema gate (ADR-013): a database from a newer schema is refused before any write; older databases are backed up with `VACUUM INTO` and migrated in one transaction.
@@ -14,6 +19,11 @@ All versions are development previews. Nothing here is a stable or signed releas
 - Added the `cargo audit` CI workflow (`security-audit.yml`, pushes, pull requests and weekly). It fails on RustSec vulnerabilities and keeps informational warnings visible. Policy: `docs/development/security-audit.md`.
 
 ### Added
+- Node registry (ADR-001): descriptors with capabilities, ports, parameter and output schemas, and handlers replace the hard-coded type list. Types are versioned (`kind@version`, unversioned means `@1`) and runs pin the version of every node. Parameter schemas are enforced on save. `n3n nodes list|describe` (docs/workflow-engine/node-registry.md).
+- Runs pin the expression-language version next to node-type pins and refuse to continue when it is newer than the engine supports (DE-2). A golden test proves all 13 built-in types give the same outputs as the pre-registry engine (DE-1). `n3n nodes docs` generates the committed node reference.
+- Portable workflow export format v1 (ADR-017) with required node types and plugins and credential aliases; imports refuse newer formats and missing plugins and never grant access (docs/workflow-engine/portable-format.md).
+- Desktop forms generated from node parameter schemas; plugin trust labels; the desktop smoke suite has 33 checks.
+- WASM runtime decision record from a measured wasmtime spike (docs/architecture/wasm-runtime-spike.md).
 - Milestone B.1 stabilisation: several grants per workflow with folder aliases (`--alias`, node parameter `folder`); `n3n permissions grants|revoke GRANT_ID|audit`; `n3n doctor` checks database integrity, schema version, journal mode, grants needing review, runs marked running and credential-store reachability; desktop close guard for unsaved edits and active runs; confirmation before deleting connected nodes; focus-trapped dialogs; live execution refresh; grant state shown in the desktop (docs/workflow-engine/grants.md).
 - The desktop smoke suite (29 checks) and desktop clippy run in CI on Linux, Windows and macOS (ADR-020).
 - Workflow deletion: transactional `Engine::delete_workflow`, `n3n workflow delete ID --yes` and a confirmed desktop Delete. Versions, schedule and grants are removed; execution history is kept (docs/workflow-engine/deletion-policy.md).

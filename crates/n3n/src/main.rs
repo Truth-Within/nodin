@@ -1,6 +1,6 @@
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
-use nodin_core::{Engine, Workflow};
+use nodin_core::Engine;
 use serde_json::{json, Value};
 use std::{
     path::PathBuf,
@@ -54,6 +54,49 @@ enum Action {
         #[command(subcommand)]
         command: PluginAction,
     },
+    /// The plugin trust store: publisher keys you trust explicitly.
+    Trust {
+        #[command(subcommand)]
+        command: TrustAction,
+    },
+    /// Node types from the registry, including installed plugins.
+    Nodes {
+        #[command(subcommand)]
+        command: NodeAction,
+    },
+}
+#[derive(Subcommand)]
+enum TrustAction {
+    List,
+    /// Trust a publisher key (hex ed25519 public key) under a name.
+    Add {
+        name: String,
+        public_key: String,
+    },
+    /// Stop trusting a key; its plugins stop running.
+    Remove {
+        key_id: String,
+    },
+    /// Revoke a key: its packages can no longer be installed or run.
+    Revoke {
+        key_id: String,
+        #[arg(long, default_value = "")]
+        reason: String,
+    },
+    /// Remove a key revocation (audited).
+    Unrevoke {
+        key_id: String,
+    },
+}
+#[derive(Subcommand)]
+enum NodeAction {
+    /// List every node type with version, category, ports and capabilities.
+    List,
+    /// Describe one node type (`kind`, `kind@version` or `plugin.<id>`),
+    /// including its parameter and output schemas.
+    Describe { kind: String },
+    /// Print the generated Markdown reference for the built-in node types.
+    Docs,
 }
 #[derive(Subcommand)]
 enum CredentialAction {
@@ -156,11 +199,17 @@ enum ListAction {
 }
 #[derive(Subcommand)]
 enum PluginAction {
+    /// Installed plugins with their trust state.
     List,
+    /// Install a signed package (from a trusted key) or, with
+    /// --allow-unsigned, an unsigned schema-1 manifest ("local unsigned data-only").
     Install {
         path: PathBuf,
         #[arg(long)]
         replace: bool,
+        /// Development mode: explicitly trust an unsigned schema-1 manifest.
+        #[arg(long)]
+        allow_unsigned: bool,
     },
     Remove {
         id: String,
@@ -168,6 +217,31 @@ enum PluginAction {
     Validate {
         path: PathBuf,
     },
+    /// Create a publisher signing key file (refuses to overwrite).
+    Keygen {
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Sign a schema-2 manifest into a package.
+    Sign {
+        manifest: PathBuf,
+        #[arg(long)]
+        key: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Revoke a plugin id: it can no longer be installed or run.
+    Revoke {
+        id: String,
+        #[arg(long, default_value = "")]
+        reason: String,
+    },
+    /// Remove a plugin revocation (audited).
+    Unrevoke {
+        id: String,
+    },
+    /// The local revocation list (plugins and keys).
+    Revocations,
 }
 #[derive(Subcommand)]
 enum WorkflowAction {
@@ -297,10 +371,9 @@ async fn run() -> Result<()> {
                 if bytes.len() > 4 * 1024 * 1024 {
                     bail!("Workflow exceeds 4 MiB")
                 };
-                let w: Workflow = serde_json::from_slice(&bytes)?;
-                engine.save(&w)?
+                engine.import_workflow(&serde_json::from_slice(&bytes)?)?
             }
-            WorkflowAction::Export { id } => serde_json::to_value(engine.workflow(&id)?)?,
+            WorkflowAction::Export { id } => engine.export_workflow(&id)?,
             WorkflowAction::Validate { id } => {
                 json!({"order":engine.validate_workflow(&engine.workflow(&id)?)?})
             }
@@ -351,12 +424,64 @@ async fn run() -> Result<()> {
             command: EngineAction::Stop,
         } => engine.stop_service()?,
         Action::Integrations { .. } => json!(engine.integrations()?),
+        Action::Trust { command } => match command {
+            TrustAction::List => json!(engine.trusted_keys()?),
+            TrustAction::Add { name, public_key } => engine.trust_key(&name, &public_key)?,
+            TrustAction::Remove { key_id } => engine.untrust_key(&key_id)?,
+            TrustAction::Revoke { key_id, reason } => engine.revoke("key", &key_id, &reason)?,
+            TrustAction::Unrevoke { key_id } => engine.unrevoke("key", &key_id)?,
+        },
+        Action::Nodes { command } => match command {
+            NodeAction::List => json!(engine
+                .node_catalog()?
+                .into_iter()
+                .map(|mut d| {
+                    let o = d.as_object_mut().unwrap();
+                    o.remove("parameters");
+                    o.remove("output");
+                    d
+                })
+                .collect::<Vec<_>>()),
+            NodeAction::Describe { kind } => engine.node_type(&kind)?,
+            NodeAction::Docs => {
+                print!("{}", nodin_core::registry::reference_markdown());
+                return Ok(());
+            }
+        },
         Action::Plugins { command } => match command {
             PluginAction::List => json!(engine.plugins()?),
             PluginAction::Remove { id } => engine.remove_plugin(&id)?,
-            PluginAction::Install { path, replace } => {
-                engine.install_plugin(&read_plugin(path)?, replace)?
+            PluginAction::Install {
+                path,
+                replace,
+                allow_unsigned,
+            } => {
+                let value = read_json_limited(&path)?;
+                if value.get("format").is_some() {
+                    engine.install_package(&value, replace)?
+                } else if allow_unsigned {
+                    engine.install_unsigned_plugin(&serde_json::from_value(value)?, replace)?
+                } else {
+                    bail!(
+                        "{} is an unsigned manifest. Install a signed package, or pass --allow-unsigned to trust it explicitly (development mode)",
+                        path.display()
+                    )
+                }
             }
+            PluginAction::Keygen { out } => {
+                let key = nodin_core::trust::generate_key();
+                write_new_private(&out, &serde_json::to_vec_pretty(&key)?)?;
+                json!({"keyId": key["keyId"], "publicKey": key["publicKey"], "keyFile": out})
+            }
+            PluginAction::Sign { manifest, key, out } => {
+                let key = read_json_limited(&key)?;
+                let package = nodin_core::trust::sign(&read_plugin(manifest)?, &key)?;
+                write_new(&out, &serde_json::to_vec_pretty(&package)?)?;
+                json!({"package": out, "keyId": package["signature"]["keyId"], "contentHash": package["signature"]["contentHash"]})
+            }
+            PluginAction::Revoke { id, reason } => engine.revoke("plugin", &id, &reason)?,
+            PluginAction::Unrevoke { id } => engine.unrevoke("plugin", &id)?,
+            PluginAction::Revocations => json!(engine.revocations()?),
             PluginAction::Validate { path } => {
                 let plugin = read_plugin(path)?;
                 plugin.validate()?;
@@ -412,6 +537,44 @@ async fn run() -> Result<()> {
         }
     };
     println!("{}", serde_json::to_string_pretty(&value)?);
+    Ok(())
+}
+fn read_json_limited(path: &std::path::Path) -> Result<Value> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(512 * 1024 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > 512 * 1024 {
+        bail!("File exceeds 512 KiB")
+    }
+    Ok(serde_json::from_slice(&bytes)?)
+}
+fn write_new(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .context("Refusing to overwrite an existing file")?;
+    file.write_all(bytes)?;
+    Ok(())
+}
+/// Write a secret key file readable only by the current user (Unix mode
+/// 0600; on Windows the file inherits the user profile's ACL).
+fn write_new_private(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options
+        .open(path)
+        .context("Refusing to overwrite an existing file")?;
+    file.write_all(bytes)?;
     Ok(())
 }
 fn read_plugin(path: PathBuf) -> Result<nodin_core::Plugin> {

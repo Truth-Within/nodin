@@ -12,29 +12,22 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-pub const TYPES: &[&str] = &[
-    "trigger.manual",
-    "data.identity",
-    "data.set",
-    "data.map",
-    "logic.if",
-    "flow.delay",
-    "flow.fail",
-    "flow.approval",
-    "file.read",
-    "file.create",
-    "file.list",
-    "file.mkdir",
-    "http.request",
-];
+/// The built-in node types (version 1), in catalogue order. Kept for API
+/// compatibility; the registry ([`registry::descriptors`]) is authoritative.
+pub fn types() -> Vec<&'static str> {
+    registry::descriptors().map(|d| d.kind).collect()
+}
 mod credentials;
 mod doctor;
 mod filesystem;
 mod grants;
 mod http;
 mod plugins;
+pub mod portable;
 mod recovery;
+pub mod registry;
 mod schema;
+pub mod trust;
 mod workflows;
 pub use plugins::Plugin;
 pub use schema::SCHEMA_VERSION;
@@ -133,9 +126,10 @@ pub fn validate(w: &Workflow) -> Result<Vec<String>> {
         bail!("Duplicate node identifiers")
     }
     for n in &w.nodes {
-        if n.id.is_empty() || !TYPES.contains(&n.kind.as_str()) {
+        if n.id.is_empty() || registry::resolve(&n.kind).is_err() {
             bail!("Unsupported node: {} ({})", n.id, n.kind)
         }
+        registry::check_parameters(n)?;
         if !(1..=10).contains(&n.retry.attempts)
             || !n.retry.backoff.is_finite()
             || !(0.0..=60.0).contains(&n.retry.backoff)
@@ -150,7 +144,11 @@ pub fn validate(w: &Workflow) -> Result<Vec<String>> {
         {
             bail!("Invalid connection")
         }
-        if e.port != "out" && w.nodes.iter().find(|n| n.id == e.from).unwrap().kind != "logic.if" {
+        let source = w.nodes.iter().find(|n| n.id == e.from).unwrap();
+        if !registry::resolve(&source.kind)?
+            .ports
+            .contains(&e.port.as_str())
+        {
             bail!("Conditional ports require a logic.if source")
         }
     }
@@ -275,7 +273,7 @@ impl Engine {
         validate(&w)?;
         let run_id = uuid::Uuid::new_v4().to_string();
         let _lease = self.lock_run(&run_id)?;
-        let r = json!({"id":run_id,"workflow_id":id,"created":now(),"status":"running","nodes":{},"workflow":w,"input":input,"approvals":[]});
+        let r = json!({"id":run_id,"workflow_id":id,"created":now(),"status":"running","nodes":{},"workflow":w,"nodeTypes":registry::pin(&w)?,"expressionLanguage":registry::EXPRESSION_LANGUAGE,"input":input,"approvals":[]});
         self.checkpoint(&r)?;
         self.execute_run(w, input, r).await
     }
@@ -288,6 +286,8 @@ impl Engine {
         let w: Workflow = serde_json::from_value(r["workflow"].clone())
             .context("This historical execution has no resumable workflow snapshot")?;
         validate(&w)?;
+        trust::ensure_usable(&self.db.lock().unwrap(), &w)?;
+        registry::check_pins(&r)?;
         let node = r["waitingNode"]
             .as_str()
             .context("Missing approval node")?
@@ -381,6 +381,9 @@ impl Engine {
     async fn execute_run(&self, w: Workflow, input: Value, mut r: Value) -> Result<Value> {
         let order = validate(&w)?;
         let run_id = r["id"].as_str().context("Missing execution id")?.to_owned();
+        // Revocation is checked at run time too, including resumed runs.
+        trust::ensure_usable(&self.db.lock().unwrap(), &w)?;
+        registry::check_pins(&r)?;
         let seconds = w.settings["timeout"]
             .as_f64()
             .unwrap_or(3600.0)
@@ -393,6 +396,9 @@ impl Engine {
                     continue;
                 }
                 let n = w.nodes.iter().find(|n| n.id == nid).unwrap();
+                // Runs created before the registry have no pins: version 1.
+                let descriptor =
+                    registry::resolve(r["nodeTypes"][&nid].as_str().unwrap_or(&n.kind))?;
                 let incoming: Vec<_> = w.connections.iter().filter(|e| e.to == nid).collect();
                 let live: Vec<Value> = incoming
                     .iter()
@@ -414,7 +420,7 @@ impl Engine {
                     self.checkpoint(&r)?;
                     continue;
                 }
-                if n.kind == "flow.approval"
+                if descriptor.pauses_for_approval
                     && !r["approvals"]
                         .as_array()
                         .unwrap()
@@ -437,13 +443,16 @@ impl Engine {
                 for attempt in 1..=n.retry.attempts {
                     r["nodes"][&nid] = json!({"status":"running","attempts":attempt});
                     self.checkpoint(&r)?;
-                    let result = if n.kind.starts_with("file.") {
-                        self.execute_file(&w, n, &env).await
-                    } else if n.kind == "http.request" {
-                        self.execute_http(&w, n, &env).await
-                    } else {
-                        execute(n, &data, &env).await
-                    };
+                    let result = descriptor
+                        .handler
+                        .execute(registry::NodeContext {
+                            engine: self,
+                            workflow: &w,
+                            node: n,
+                            data: &data,
+                            env: &env,
+                        })
+                        .await;
                     match result {
                         Ok(v) => {
                             if v.to_string().len() > 4 * 1024 * 1024 {
@@ -543,12 +552,6 @@ impl Engine {
             |r| r.get::<_, i64>(0),
         )? > 0)
     }
-    pub fn plugins(&self) -> Result<Vec<Value>> {
-        let db = self.db.lock().unwrap();
-        let mut query = db.prepare("SELECT body FROM plugins ORDER BY id")?;
-        let rows = query.query_map([], |row| row.get::<_, String>(0))?;
-        rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
-    }
     pub fn lock_service(&self) -> Result<File> {
         let file = OpenOptions::new()
             .create(true)
@@ -598,58 +601,4 @@ impl Engine {
             tokio::select! {_ = tokio::time::sleep(Duration::from_millis(100))=>{},_ = tokio::signal::ctrl_c()=>return Ok(())}
         }
     }
-}
-fn resolve(value: &Value, env: &Value) -> Value {
-    match value {
-        Value::String(s) if s.starts_with("{{") && s.ends_with("}}") => {
-            let mut v = env;
-            for key in s[2..s.len() - 2].trim().split('.') {
-                v = if let Ok(i) = key.parse::<usize>() {
-                    &v[i]
-                } else {
-                    &v[key]
-                };
-            }
-            v.clone()
-        }
-        Value::Array(a) => Value::Array(a.iter().map(|v| resolve(v, env)).collect()),
-        Value::Object(o) => Value::Object(
-            o.iter()
-                .map(|(k, v)| (k.clone(), resolve(v, env)))
-                .collect(),
-        ),
-        _ => value.clone(),
-    }
-}
-async fn execute(n: &Node, data: &Value, env: &Value) -> Result<Value> {
-    let p = resolve(&n.parameters, env);
-    Ok(match n.kind.as_str() {
-        "trigger.manual" | "data.identity" | "flow.approval" => data.clone(),
-        "data.set" => p["value"].clone(),
-        "logic.if" => json!({"condition":p["left"]==p["equals"],"value":data}),
-        "data.map" => {
-            let items = p["items"].as_array().context("Map requires items array")?;
-            if items.len() > 10000 {
-                bail!("Map limit exceeded")
-            };
-            json!(items
-                .iter()
-                .map(|item| {
-                    let mut e = env.clone();
-                    e["item"] = item.clone();
-                    resolve(&n.parameters["template"], &e)
-                })
-                .collect::<Vec<_>>())
-        }
-        "flow.delay" => {
-            let s = p["seconds"].as_f64().context("Delay requires seconds")?;
-            if !s.is_finite() || !(0.0..=86400.0).contains(&s) {
-                bail!("Invalid delay")
-            };
-            tokio::time::sleep(Duration::from_secs_f64(s)).await;
-            data.clone()
-        }
-        "flow.fail" => bail!("{}", p["message"].as_str().unwrap_or("Requested failure")),
-        _ => bail!("Unsupported integration"),
-    })
 }

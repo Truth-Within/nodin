@@ -31,11 +31,11 @@ impl Engine {
             .context("Invalid folder grant scope")?
             .to_owned();
         let writable = grant.capability == "fs.write";
-        let kind = node.kind.clone();
+        let kind = registry::base_kind(&node.kind).to_owned();
         if !writable && ["file.create", "file.mkdir"].contains(&kind.as_str()) {
             bail!("Filesystem grant is read-only")
         }
-        let parameters = resolve(&node.parameters, env);
+        let parameters = registry::resolve_expressions(&node.parameters, env);
         let path = parameters["path"]
             .as_str()
             .context("File node requires relative path")?
@@ -84,3 +84,85 @@ impl Engine {
         }).await?
     }
 }
+
+use registry::{Capability, FnHandler, NodeContext, NodeDescriptor, NodeFuture};
+
+fn run_file(ctx: NodeContext<'_>) -> NodeFuture<'_> {
+    Box::pin(async move {
+        ctx.engine
+            .execute_file(ctx.workflow, ctx.node, ctx.env)
+            .await
+    })
+}
+static FILE: FnHandler = FnHandler(run_file);
+
+fn file_parameters(extra: Value) -> Value {
+    let mut properties = json!({
+        "folder": {"title": "Folder alias", "type": "string", "minLength": 1, "maxLength": 64},
+        "path": {"title": "Path", "type": "string", "minLength": 1}
+    });
+    if let (Some(p), Some(e)) = (properties.as_object_mut(), extra.as_object()) {
+        p.extend(e.clone());
+    }
+    json!({"type": "object", "properties": properties})
+}
+const READ: &[Capability] = &[Capability::Folder { write: false }];
+const WRITE: &[Capability] = &[Capability::Folder { write: true }];
+const OUT: &[&str] = &["out"];
+
+/// Scoped filesystem nodes. Every operation needs a folder grant.
+pub(crate) const NODES: &[NodeDescriptor] = &[
+    NodeDescriptor {
+        kind: "file.read",
+        version: 1,
+        title: "Read text file",
+        category: "Files",
+        description: "Reads a UTF-8 text file (at most 1 MiB) from a granted folder.",
+        ports: OUT,
+        capabilities: READ,
+        pauses_for_approval: false,
+        parameters: || file_parameters(json!({})),
+        output: || json!({"type": "object", "properties": {"path": {"type": "string"}, "text": {"type": "string"}}}),
+        handler: &FILE,
+    },
+    NodeDescriptor {
+        kind: "file.create",
+        version: 1,
+        title: "Create text file",
+        category: "Files",
+        description:
+            "Creates a new text file in a granted folder; existing files are never overwritten.",
+        ports: OUT,
+        capabilities: WRITE,
+        pauses_for_approval: false,
+        parameters: || file_parameters(json!({"text": {"title": "Text", "type": "string"}})),
+        output: || json!({"type": "object", "properties": {"path": {"type": "string"}, "bytes": {"type": "integer"}, "created": {"type": "boolean"}}}),
+        handler: &FILE,
+    },
+    NodeDescriptor {
+        kind: "file.list",
+        version: 1,
+        title: "List folder",
+        category: "Files",
+        description: "Lists up to 1,000 entries of a directory in a granted folder.",
+        ports: OUT,
+        capabilities: READ,
+        pauses_for_approval: false,
+        parameters: || file_parameters(json!({})),
+        output: || json!({"type": "object", "properties": {"path": {"type": "string"}, "entries": {"type": "array"}}}),
+        handler: &FILE,
+    },
+    NodeDescriptor {
+        kind: "file.mkdir",
+        version: 1,
+        title: "Create folder",
+        category: "Files",
+        description: "Creates a directory (and its parents) in a granted folder.",
+        ports: OUT,
+        capabilities: WRITE,
+        pauses_for_approval: false,
+        parameters: || file_parameters(json!({})),
+        output: || json!({"type": "object", "properties": {"path": {"type": "string"}, "created": {"type": "boolean"}}}),
+        handler: &FILE,
+    },
+];

@@ -1,6 +1,8 @@
 name: Rust dependency security audit
-# Scans Cargo.lock against the RustSec advisory database with cargo-audit.
-# Configuration: .cargo/audit.toml. Policy: docs/development/security-audit.md.
+# Scans Cargo.lock against the RustSec advisory database with cargo-audit, then checks
+# dependency sources, licences and pins (ADR-023).
+# Configuration: .cargo/audit.toml, deny.toml, scripts/check_pins.py.
+# Policy: docs/development/security-audit.md and docs/development/supply-chain.md.
 on:
   push:
     branches: [main, 'feature/**', 'fix/**']
@@ -40,3 +42,20 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
+  supply-chain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CARGO_DENY_VERSION: 0.22.3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # Exact npm versions, registry-only lockfile with integrity hashes, crates.io-only
+      # Cargo.lock with checksums, and published GitHub Actions only.
+      - name: Dependency pin check
+        run: python3 scripts/check_pins.py
+      - name: Install cargo-deny ${{ env.CARGO_DENY_VERSION }}
+        run: cargo install cargo-deny --locked --version "$CARGO_DENY_VERSION"
+      # Advisories stay with cargo-audit above; this gates crate sources, licences and wildcards.
+      - name: cargo deny (bans, licences, sources)
+        run: cargo deny --locked check bans licenses sources

@@ -10,7 +10,9 @@ validation, saving and execution and never re-implements those rules.
 - **Toolbar**: workflow name, an *Unsaved changes* indicator, New, Validate,
   Save, Run workflow, Delete and Theme.
 - **Left panel**: open a saved workflow, search and add nodes (click or drag),
-  manage declarative plugins.
+  manage declarative plugins. Each installed integration shows its trust state
+  (signed by a trusted publisher, local unsigned, revoked or publisher no longer
+  trusted); removing one asks for native confirmation.
 - **Canvas**: React Flow graph. Drag nodes, click an output handle and then an
   input handle to connect them. Select a node or connection and press
   Backspace to remove it.
@@ -38,6 +40,13 @@ Typed forms exist for `trigger.manual`, `data.identity`, `flow.approval`,
 nodes and `http.request`. Values typed as **JSON** in a value field are parsed;
 invalid JSON is explained inline and the previous value is kept. Forms keep
 parameter keys they do not know about.
+
+Node types without a hand-written form (for example plugin nodes and new
+registry types) get a **form generated from the node type's parameter schema**
+in the registry: enum values become a select, strings, numbers and integers get
+typed fields, and anything else is a JSON value field. Schema rules are enforced
+by the engine when you validate or save, not by the form
+([node registry](../workflow-engine/node-registry.md)).
 
 **Advanced JSON** remains available for every node, including plugin nodes and
 unknown types. *Apply parameters* replaces the node's parameters only when the
@@ -102,3 +111,13 @@ state: *Active*, or *Needs review* when the nodes that use it changed what they
 access. Granting saves the workflow first and then asks in a native dialog owned
 by the Rust side; folders are chosen in the system folder picker. See
 [access grants](../workflow-engine/grants.md).
+
+## IPC boundary (Milestone C)
+
+The webview has no generic engine bridge. Every operation is its own Tauri
+command (`workflow_save`, `run_approve`, `grants_list`, `plugin_install`, ...),
+and anything that grants access or deletes data is a Rust-owned command that
+asks for native confirmation first. The desktop smoke suite checks that the
+removed `engine_call` bridge and the old grant and delete entry points are
+unreachable from the webview, and that sensitive commands do nothing when the
+confirmation is not given (ADR-006).

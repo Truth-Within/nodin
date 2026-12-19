@@ -10,7 +10,7 @@
 use super::*;
 
 /// Highest schema version this binary understands.
-pub const SCHEMA_VERSION: i64 = 7;
+pub const SCHEMA_VERSION: i64 = 8;
 
 /// Versions 1–6 were created by idempotent `CREATE TABLE IF NOT EXISTS` steps.
 const V1_TO_V6: &str = "
@@ -101,6 +101,9 @@ pub(crate) fn open_database(root: &Path) -> Result<Connection> {
     if current < 7 {
         in_immediate_transaction(&db, migrate_v7)?;
     }
+    if current < 8 {
+        in_immediate_transaction(&db, migrate_v8)?;
+    }
     db.execute(
         "INSERT OR IGNORE INTO local_settings VALUES('credential_profile',?)",
         [uuid::Uuid::new_v4().to_string()],
@@ -137,6 +140,27 @@ fn in_immediate_transaction(db: &Connection, step: fn(&Connection) -> Result<()>
             Err(error)
         }
     }
+}
+
+/// Migration 8: plugin signatures, the trust store and the revocation list
+/// (ADR-015). Existing plugins become "local unsigned data-only" (no signer).
+fn migrate_v8(db: &Connection) -> Result<()> {
+    if has_version(db, 8)? {
+        return Ok(());
+    }
+    db.execute_batch(
+        "ALTER TABLE plugins ADD COLUMN signer TEXT;
+         ALTER TABLE plugins ADD COLUMN signature TEXT;
+         CREATE TABLE plugin_trust(
+           key_id TEXT PRIMARY KEY, public_key TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+           added REAL NOT NULL, added_by TEXT NOT NULL);
+         CREATE TABLE plugin_revocations(
+           kind TEXT NOT NULL CHECK(kind IN('plugin','key')), subject TEXT NOT NULL,
+           reason TEXT NOT NULL, at REAL NOT NULL, actor TEXT NOT NULL,
+           PRIMARY KEY(kind, subject));
+         INSERT INTO migrations VALUES(8);",
+    )?;
+    Ok(())
 }
 
 fn has_version(db: &Connection, version: i64) -> Result<bool> {

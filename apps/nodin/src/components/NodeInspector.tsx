@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { FlowNode, Retry } from "../graph";
 import { NodeForm } from "./NodeForm";
 import { Hint, NumberField } from "./fields";
+import { JsonSchema } from "./SchemaForm";
 
 type Props = {
   node: FlowNode | undefined;
@@ -9,6 +10,8 @@ type Props = {
   onParametersChange: (parameters: unknown) => void;
   onRetryChange: (retry: Retry) => void;
   notify: (message: string) => void;
+  /** Parameter schemas from the node registry, keyed by type. */
+  schemas?: Record<string, JsonSchema>;
 };
 
 // Engine defaults (crates/nodin-core: Retry::default).
@@ -50,6 +53,7 @@ export function NodeInspector(props: Props) {
           parameters={parameters}
           credentials={props.credentials}
           onChange={props.onParametersChange}
+          schema={props.schemas?.[node.data.kind.split("@")[0]]}
         />
       </section>
       <details className="form" open={!!node.data.retry}>

@@ -1,11 +1,11 @@
 //! Desktop shell: exposes the shared engine to the webview.
 //!
-//! Security-sensitive actions (granting folder, HTTP or credential access,
-//! deleting a workflow or a credential) are *not* reachable through
-//! `engine_call`. Each has its own command that asks the user in a native
-//! dialog owned by Rust (ADR-006); folder paths come only from the native folder
-//! picker. A script running in the webview therefore cannot grant itself access
-//! or delete data without the user's confirmation.
+//! Scoped IPC (ADR-006): every engine operation is its own command with typed
+//! arguments; there is no generic bridge. Security-sensitive actions (granting
+//! folder, HTTP or credential access, deleting a workflow, a credential or a
+//! plugin) ask the user in a native dialog owned by Rust; folder paths come only
+//! from the native folder picker. A script running in the webview therefore
+//! cannot grant itself access or delete data without the user's confirmation.
 use nodin_core::{Engine, Workflow};
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -42,13 +42,14 @@ fn smoke_mode() -> bool {
 }
 
 /// Ask a yes/no question in a native dialog. In the debug smoke suite the
-/// answer comes from the scripted queue (default: accept).
+/// answer comes from the scripted queue; with no scripted answer it declines,
+/// so script in the web view can never answer for the user.
 fn confirm(app: &tauri::AppHandle, title: &str, body: &str, accept: &str) -> bool {
     if smoke_mode() {
         let state = app.state::<SmokeDialogs>();
         let mut answers = state.answers.lock().unwrap();
         return if answers.is_empty() {
-            true
+            false
         } else {
             answers.remove(0)
         };
@@ -100,84 +101,169 @@ impl Drop for ActiveRun<'_> {
     }
 }
 
+// Scoped IPC (ADR-006): one command per operation, each with typed
+// arguments. Operations that grant access or delete data have their own
+// commands below and ask for native confirmation.
+
+type Res<T = Value> = Result<T, String>;
+fn ok<T: serde::Serialize>(r: anyhow::Result<T>) -> Res {
+    r.and_then(|v| Ok(serde_json::to_value(v)?))
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
-async fn engine_call(
+fn workflows_list(engine: tauri::State<'_, Engine>) -> Res {
+    ok(engine.list())
+}
+#[tauri::command]
+fn workflow_get(engine: tauri::State<'_, Engine>, id: String) -> Res {
+    ok(engine.workflow(&id))
+}
+#[tauri::command]
+fn workflow_save(engine: tauri::State<'_, Engine>, workflow: Workflow) -> Res {
+    ok(engine.save(&workflow))
+}
+/// Engine validation without saving (same rules as save).
+#[tauri::command]
+fn workflow_validate(engine: tauri::State<'_, Engine>, workflow: Workflow) -> Res {
+    ok(engine
+        .validate_workflow(&workflow)
+        .map(|order| json!({"order": order})))
+}
+#[tauri::command]
+async fn workflow_run(
     engine: tauri::State<'_, Engine>,
     guard: tauri::State<'_, Guard>,
-    method: String,
-    payload: Value,
-) -> Result<Value, String> {
-    let text = |key: &str| payload[key].as_str().unwrap_or_default().to_owned();
-    async {
-        Ok::<Value, anyhow::Error>(match method.as_str() {
-            "credentials" => json!(engine.credentials()?),
-            "credential_grants" => json!(engine.credential_grants()?),
-            "credential_set" => {
-                engine
-                    .set_credential(
-                        &text("id"),
-                        nodin_core::SecretString::new(text("secret")),
-                        payload["replace"].as_bool().unwrap_or(false),
-                    )
-                    .await?
-            }
-            // Revoking only narrows access, so it needs no confirmation.
-            "credential_revoke" => {
-                engine.revoke_credential(&text("workflow"), &text("credential"))?
-            }
-            "list" => json!(engine.list()?),
-            "get" => serde_json::to_value(engine.workflow(&text("id"))?)?,
-            "save" => {
-                let w: Workflow = serde_json::from_value(payload.clone())?;
-                engine.save(&w)?
-            }
-            "run" => {
-                let _active = ActiveRun::start(&guard);
-                engine.run(&text("id"), payload["input"].clone()).await?
-            }
-            "runs" => json!(engine.runs()?),
-            // Read-only: returns one stored execution record unchanged.
-            "run_get" => engine.run_record(&text("id"))?,
-            // Engine validation without saving (same rules as save).
-            "validate" => {
-                let w: Workflow = serde_json::from_value(payload.clone())?;
-                json!({"order": engine.validate_workflow(&w)?})
-            }
-            "cancel" => engine.cancel(&text("id"))?,
-            "grants" => json!(engine.grants(payload["workflow"].as_str())?),
-            "file_grants" => json!(engine.file_grants()?),
-            "http_grants" => json!(engine.http_grants()?),
-            "revoke_grant" => engine.revoke_grant(&text("id"))?,
-            "audit" => json!(engine.audit_events(
-                payload["workflow"].as_str(),
-                payload["limit"].as_u64().unwrap_or(200) as usize,
-            )?),
-            "resume" => {
-                let _active = ActiveRun::start(&guard);
-                engine
-                    .resume(
-                        &text("id"),
-                        payload["acknowledgeSideEffects"].as_bool().unwrap_or(false),
-                    )
-                    .await?
-            }
-            "approve" => {
-                let _active = ActiveRun::start(&guard);
-                engine.approve(&text("id")).await?
-            }
-            "integrations" => json!(engine.integrations()?),
-            "plugins" => json!(engine.plugins()?),
-            "plugin_install" => {
-                let plugin: nodin_core::Plugin =
-                    serde_json::from_value(payload["manifest"].clone())?;
-                engine.install_plugin(&plugin, payload["replace"].as_bool().unwrap_or(false))?
-            }
-            "plugin_remove" => engine.remove_plugin(&text("id"))?,
-            _ => return Err(anyhow::anyhow!("Unknown engine operation")),
-        })
+    id: String,
+    input: Value,
+) -> Res {
+    let _active = ActiveRun::start(&guard);
+    ok(engine.run(&id, input).await)
+}
+#[tauri::command]
+fn runs_list(engine: tauri::State<'_, Engine>) -> Res {
+    ok(engine.runs())
+}
+/// Read-only: returns one stored execution record unchanged.
+#[tauri::command]
+fn run_get(engine: tauri::State<'_, Engine>, id: String) -> Res {
+    ok(engine.run_record(&id))
+}
+#[tauri::command]
+fn run_cancel(engine: tauri::State<'_, Engine>, id: String) -> Res {
+    ok(engine.cancel(&id))
+}
+#[tauri::command]
+async fn run_resume(
+    engine: tauri::State<'_, Engine>,
+    guard: tauri::State<'_, Guard>,
+    id: String,
+    acknowledge_side_effects: bool,
+) -> Res {
+    let _active = ActiveRun::start(&guard);
+    ok(engine.resume(&id, acknowledge_side_effects).await)
+}
+#[tauri::command]
+async fn run_approve(
+    engine: tauri::State<'_, Engine>,
+    guard: tauri::State<'_, Guard>,
+    id: String,
+) -> Res {
+    let _active = ActiveRun::start(&guard);
+    ok(engine.approve(&id).await)
+}
+#[tauri::command]
+fn grants_list(engine: tauri::State<'_, Engine>, workflow: Option<String>) -> Res {
+    ok(engine.grants(workflow.as_deref()))
+}
+#[tauri::command]
+fn file_grants(engine: tauri::State<'_, Engine>) -> Res {
+    ok(engine.file_grants())
+}
+#[tauri::command]
+fn http_grants(engine: tauri::State<'_, Engine>) -> Res {
+    ok(engine.http_grants())
+}
+/// Revoking only narrows access, so it needs no confirmation.
+#[tauri::command]
+fn grant_revoke(engine: tauri::State<'_, Engine>, id: String) -> Res {
+    ok(engine.revoke_grant(&id))
+}
+#[tauri::command]
+fn audit_events(
+    engine: tauri::State<'_, Engine>,
+    workflow: Option<String>,
+    limit: Option<usize>,
+) -> Res {
+    ok(engine.audit_events(workflow.as_deref(), limit.unwrap_or(200)))
+}
+#[tauri::command]
+fn credentials_list(engine: tauri::State<'_, Engine>) -> Res {
+    ok(engine.credentials())
+}
+#[tauri::command]
+fn credential_grants(engine: tauri::State<'_, Engine>) -> Res {
+    ok(engine.credential_grants())
+}
+/// Stores a secret in the OS credential store. It grants nothing: using it
+/// needs a confirmed credential grant.
+#[tauri::command]
+async fn credential_set(
+    engine: tauri::State<'_, Engine>,
+    id: String,
+    secret: String,
+    replace: bool,
+) -> Res {
+    ok(engine
+        .set_credential(&id, nodin_core::SecretString::new(secret), replace)
+        .await)
+}
+/// Revoking only narrows access, so it needs no confirmation.
+#[tauri::command]
+fn credential_revoke(
+    engine: tauri::State<'_, Engine>,
+    workflow: String,
+    credential: String,
+) -> Res {
+    ok(engine.revoke_credential(&workflow, &credential))
+}
+/// Names of node types usable in the editor (built-ins and usable plugins).
+#[tauri::command]
+fn node_types(engine: tauri::State<'_, Engine>) -> Res {
+    ok(engine.integrations())
+}
+/// Full registry catalogue: descriptors with parameter schemas.
+#[tauri::command]
+fn node_catalog(engine: tauri::State<'_, Engine>) -> Res {
+    ok(engine.node_catalog())
+}
+#[tauri::command]
+fn plugins_list(engine: tauri::State<'_, Engine>) -> Res {
+    ok(engine.plugins())
+}
+/// Installs a signed package from a trusted key, or an unsigned data-only
+/// manifest (schema 1) after native confirmation (DE-3 development mode).
+/// Plugins are data only and gain no capabilities.
+#[tauri::command]
+async fn plugin_install(
+    app: tauri::AppHandle,
+    engine: tauri::State<'_, Engine>,
+    manifest: Value,
+    replace: bool,
+) -> Res {
+    if manifest.get("format").is_some() {
+        return ok(engine.install_package(&manifest, replace));
     }
-    .await
-    .map_err(|e| e.to_string())
+    let plugin: nodin_core::Plugin = serde_json::from_value(manifest).map_err(|e| e.to_string())?;
+    plugin.validate().map_err(|e| e.to_string())?;
+    let body = format!(
+        "Install the unsigned plugin \u{201c}{}\u{201d} ({} {})?\n\nIt has no publisher signature, so nodin cannot tell who wrote it or whether it was changed. Only install manifests you wrote or reviewed yourself. Unsigned plugins are data-only and gain no access.",
+        plugin.name, plugin.id, plugin.version
+    );
+    if !confirm(&app, "Install unsigned plugin", &body, "Install unsigned") {
+        return Ok(cancelled());
+    }
+    ok(engine.install_unsigned_plugin(&plugin, replace))
 }
 
 /// Grant a folder chosen in the native folder picker, after native confirmation.
@@ -290,6 +376,19 @@ async fn delete_credential(
         .delete_credential(&id)
         .await
         .map_err(|e| e.to_string())
+}
+
+/// Remove an installed plugin, after native confirmation. Workflows that use
+/// it stop running until it is installed again.
+#[tauri::command]
+async fn plugin_remove(app: tauri::AppHandle, engine: tauri::State<'_, Engine>, id: String) -> Res {
+    let body = format!(
+        "Remove the plugin \u{201c}{id}\u{201d}?\n\nWorkflows that use it cannot run until it is installed again."
+    );
+    if !confirm(&app, "Remove plugin", &body, "Remove plugin") {
+        return Ok(cancelled());
+    }
+    ok(engine.remove_plugin(&id))
 }
 
 /// The editor reports whether it holds unsaved changes (for the close guard).
@@ -421,7 +520,30 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            engine_call,
+            workflows_list,
+            workflow_get,
+            workflow_save,
+            workflow_validate,
+            workflow_run,
+            runs_list,
+            run_get,
+            run_cancel,
+            run_resume,
+            run_approve,
+            grants_list,
+            file_grants,
+            http_grants,
+            grant_revoke,
+            audit_events,
+            credentials_list,
+            credential_grants,
+            credential_set,
+            credential_revoke,
+            node_types,
+            node_catalog,
+            plugins_list,
+            plugin_install,
+            plugin_remove,
             grant_folder,
             grant_http,
             grant_credential,

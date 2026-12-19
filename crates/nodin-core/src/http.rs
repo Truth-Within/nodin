@@ -20,7 +20,7 @@ impl Engine {
         node: &Node,
         env: &Value,
     ) -> Result<Value> {
-        let p = resolve(&node.parameters, env);
+        let p = registry::resolve_expressions(&node.parameters, env);
         if p.as_object()
             .context("HTTP parameters must be an object")?
             .keys()
@@ -120,3 +120,41 @@ impl Engine {
         Ok(json!({"status":status.as_u16(),"text":text,"json":parsed}))
     }
 }
+
+use registry::{Capability, FnHandler, NodeContext, NodeDescriptor, NodeFuture};
+
+fn run_http(ctx: NodeContext<'_>) -> NodeFuture<'_> {
+    Box::pin(async move {
+        ctx.engine
+            .execute_http(ctx.workflow, ctx.node, ctx.env)
+            .await
+    })
+}
+static HTTP: FnHandler = FnHandler(run_http);
+
+/// Scoped HTTP. Needs an origin grant, and a credential grant when it sends one.
+pub(crate) const NODES: &[NodeDescriptor] = &[NodeDescriptor {
+    kind: "http.request",
+    version: 1,
+    title: "HTTP request",
+    category: "Network",
+    description: "Sends an HTTP or HTTPS request to a granted origin and returns status, text and JSON. Redirects are refused; bodies are limited to 1 MiB.",
+    ports: &["out"],
+    capabilities: &[Capability::Http, Capability::Credential],
+    pauses_for_approval: false,
+    parameters: || {
+        json!({"type": "object", "properties": {
+            "url": {"title": "URL", "type": "string", "minLength": 1},
+            "method": {"title": "Method", "type": "string", "minLength": 1},
+            "json": {"title": "JSON body"},
+            "timeout": {"title": "Timeout seconds", "type": "number", "minimum": 0.01, "maximum": 300},
+            "credential": {"title": "Credential", "type": "string", "minLength": 1}
+        }})
+    },
+    output: || {
+        json!({"type": "object", "properties": {
+            "status": {"type": "integer"}, "text": {"type": "string"}, "json": {}
+        }})
+    },
+    handler: &HTTP,
+}];

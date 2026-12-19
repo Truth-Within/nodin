@@ -18,3 +18,4 @@ coverage/
 *.log
 /target/
 apps/nodin/dist/
+sbom/

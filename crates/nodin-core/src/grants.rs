@@ -97,7 +97,7 @@ fn canonical(value: &Value, out: &mut String) {
         other => out.push_str(&other.to_string()),
     }
 }
-fn canonical_string(value: &Value) -> String {
+pub(crate) fn canonical_string(value: &Value) -> String {
     let mut out = String::new();
     canonical(value, &mut out);
     out
@@ -136,64 +136,6 @@ pub(crate) fn literal_origin(url: &Value) -> Option<String> {
     Some(parsed.origin().ascii_serialization())
 }
 
-fn kind_at_version(node: &Node) -> String {
-    format!("{}@1", node.kind)
-}
-
-fn file_uses(workflow: &Workflow, alias: &str) -> Vec<Value> {
-    workflow
-        .nodes
-        .iter()
-        .filter(|n| n.kind.starts_with("file.") && node_folder(n) == alias)
-        .map(|n| {
-            json!({
-                "type": kind_at_version(n),
-                "node": n.id,
-                "folder": alias,
-                "path": n.parameters["path"],
-                "write": matches!(n.kind.as_str(), "file.create" | "file.mkdir"),
-            })
-        })
-        .collect()
-}
-
-fn http_use(node: &Node) -> Value {
-    json!({
-        "type": kind_at_version(node),
-        "node": node.id,
-        "method": node.parameters.get("method").cloned().unwrap_or(json!("GET")),
-        "url": node.parameters["url"],
-        "credential": node.parameters["credential"],
-    })
-}
-
-/// HTTP nodes with a literal URL belong to the grant for that origin. Nodes whose
-/// URL is computed at run time could reach any granted origin, so they belong to
-/// every HTTP grant of the workflow.
-fn http_uses(workflow: &Workflow, origin: &str) -> Vec<Value> {
-    workflow
-        .nodes
-        .iter()
-        .filter(|n| n.kind == "http.request")
-        .filter(|n| match literal_origin(&n.parameters["url"]) {
-            Some(o) => o == origin,
-            None => true,
-        })
-        .map(http_use)
-        .collect()
-}
-
-fn credential_uses(workflow: &Workflow, credential: &str) -> Vec<Value> {
-    workflow
-        .nodes
-        .iter()
-        .filter(|n| {
-            n.kind == "http.request" && n.parameters["credential"].as_str() == Some(credential)
-        })
-        .map(http_use)
-        .collect()
-}
-
 /// Capability uses covered by a grant of `family` with `alias` and `scope`.
 pub(crate) fn uses_for(
     workflow: &Workflow,
@@ -201,12 +143,18 @@ pub(crate) fn uses_for(
     alias: &str,
     scope: &Value,
 ) -> Vec<Value> {
-    match family {
-        "fs" => file_uses(workflow, alias),
-        "net" => http_uses(workflow, scope["origin"].as_str().unwrap_or_default()),
-        "credential" => credential_uses(workflow, alias),
-        _ => Vec::new(),
-    }
+    // HTTP grants are keyed by origin; the alias is the origin.
+    let alias = match family {
+        "net" => scope["origin"].as_str().unwrap_or(alias),
+        _ => alias,
+    };
+    workflow
+        .nodes
+        .iter()
+        .flat_map(registry::uses)
+        .filter(|u| u.family == family && u.alias.as_deref().is_none_or(|a| a == alias))
+        .map(|u| u.detail)
+        .collect()
 }
 
 /// Append one audit event. Call inside the transaction that makes the change.
