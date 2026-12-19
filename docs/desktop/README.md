@@ -1,3 +1,5 @@
+> For the active Rust editor see [editor.md](editor.md).
+
 > Historical Python/Electron prototype documentation. These commands and capabilities do not describe the Rust migration. See [Rust status](../development/RUST-STATUS.md) and the root README for the active product.
 
 # Desktop guide

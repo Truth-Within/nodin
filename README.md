@@ -19,7 +19,7 @@ npm run dev
 Windows uses `target\release\n3n.exe`. The packaged CLI requires no Node.js or Python. `NODIN_HOME` or `n3n --home PATH` selects isolated state. Rust uses `nodin-rust.sqlite`; the prototype database is not modified. CLI and Tauri call the same engine library and persist to the same database.
 
 ## Current migration scope
-The Rust implementation includes graph validation, persistent definitions/versions/runs, reference lookup, data mapping, branching, retry, timeouts, approval checkpoints with explicit resumption and an interval scheduler. The editor source supports draggable/connected nodes, pan/zoom/minimap, JSON parameters, save/run/history and light/dark themes. See `docs/development/RUST-STATUS.md` for verification and limitations; previous prototype tests must not be counted as Rust tests.
+The Rust implementation includes graph validation, persistent definitions/versions/runs, reference lookup, data mapping, branching, retry, timeouts, approval checkpoints with explicit resumption and an interval scheduler. The editor supports draggable/connected nodes, labelled `logic.if` true/false outputs, typed node forms with an Advanced JSON fallback, retry and timeout controls, engine validation before save, unsaved-change protection, safe deletion, an execution inspector and light/dark themes; see the [desktop editor guide](docs/desktop/editor.md). See `docs/development/RUST-STATUS.md` for verification and limitations; previous prototype tests must not be counted as Rust tests.
 
 ```sh
 n3n workflow list
@@ -32,12 +32,13 @@ n3n runs get EXECUTION_ID
 n3n runs approve EXECUTION_ID
 n3n engine stop
 n3n workflow unschedule rust-hello
+n3n workflow delete rust-hello --yes
 n3n integrations list
 n3n runs cancel RUN_ID
 n3n plugins list
 ```
 
-Declarative data plugins can be validated, installed, updated explicitly and removed through the native CLI or desktop. See [Plugin SDK](docs/plugin-sdk/README.md). Executable adapters are not implemented. Scoped filesystem nodes require explicit folder grants; see [filesystem integration](docs/integrations/filesystem.md). HTTP and native credential access require separate explicit grants; command execution is not implemented yet.
+Declarative data plugins can be validated, installed, updated explicitly and removed through the native CLI or desktop. See [Plugin SDK](docs/plugin-sdk/README.md). Executable adapters are not implemented. Scoped filesystem nodes require explicit folder grants; see [filesystem integration](docs/integrations/filesystem.md). HTTP and native credential access require separate explicit grants; command execution is not implemented yet. Deleting a workflow removes its versions, schedule and grants but keeps execution history; see the [deletion policy](docs/workflow-engine/deletion-policy.md).
 
 ## Builds and compatibility
 `npm run desktop:build` builds Tauri native bundles. GitHub Actions defines Ubuntu x64, Windows x64, macOS Intel and Apple Silicon builds, engine tests and CLI runtime checks. A configured matrix is not evidence of passing builds. Linux RPM/DEB/AppImage, Windows EXE/MSI and macOS APP/DMG are target formats. Signing credentials have not been supplied; developer packages must not be called signed releases or notarized macOS distributions.

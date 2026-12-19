@@ -7,6 +7,7 @@
     "dev": "cd apps/nodin && tauri dev",
     "ui:dev": "vite --config apps/nodin/vite.config.ts apps/nodin",
     "ui:build": "tsc -p apps/nodin/tsconfig.json && vite build --config apps/nodin/vite.config.ts apps/nodin",
+    "test:ui": "node --experimental-strip-types --no-warnings --test \"apps/nodin/src/**/*.test.ts\"",
     "desktop:build": "cd apps/nodin && tauri build",
     "format:check": "prettier --check \"apps/nodin/src/**/*.{ts,tsx,css}\" apps/nodin/vite.config.ts"
   },

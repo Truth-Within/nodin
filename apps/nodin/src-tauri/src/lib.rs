@@ -51,6 +51,14 @@ async fn engine_call(
                     .await?
             }
             "runs" => json!(engine.runs()?),
+            // Read-only: returns one stored execution record unchanged.
+            "run_get" => engine.run_record(payload["id"].as_str().unwrap_or_default())?,
+            // Engine validation without saving (same rules as save).
+            "validate" => {
+                let w: Workflow = serde_json::from_value(payload)?;
+                json!({"order": engine.validate_workflow(&w)?})
+            }
+            "delete" => engine.delete_workflow(payload["id"].as_str().unwrap_or_default())?,
             "cancel" => engine.cancel(payload["id"].as_str().unwrap_or_default())?,
             "file_grants" => json!(engine.file_grants()?),
             "http_grants" => json!(engine.http_grants()?),
