@@ -32,6 +32,8 @@ use std::{future::Future, pin::Pin};
 /// Deepest nesting of sub-workflows.
 pub const MAX_SUBWORKFLOW_DEPTH: usize = 8;
 /// Most loop iterations.
+/// Largest total size of a loop's kept iteration results.
+const MAX_LOOP_RESULT_BYTES: u64 = 16 * 1024 * 1024;
 pub const MAX_ITERATIONS: u64 = 10_000;
 /// Longest wait (one year).
 pub const MAX_WAIT_SECONDS: f64 = 31_536_000.0;
@@ -652,6 +654,17 @@ impl Engine {
                 Ok(true) => {
                     let result = frame_result(r, &frame_ptr, f.workflow, &order);
                     let rec = at_mut(r, rec_ptr);
+                    // Results are kept in the run record: bound their total size.
+                    let size =
+                        rec["resultBytes"].as_u64().unwrap_or(0) + result.to_string().len() as u64;
+                    if size > MAX_LOOP_RESULT_BYTES {
+                        return Err(permanent(format!(
+                            "Loop {} results exceed {} MiB at iteration {index}",
+                            n.id,
+                            MAX_LOOP_RESULT_BYTES / (1024 * 1024)
+                        )));
+                    }
+                    rec["resultBytes"] = json!(size);
                     rec["iterations"].as_array_mut().unwrap().push(result);
                     rec.as_object_mut().unwrap().remove("frame");
                     self.checkpoint(r)?;
@@ -663,6 +676,7 @@ impl Engine {
         let rec = at_mut(r, rec_ptr);
         let iterations = rec["iterations"].take();
         rec.as_object_mut().unwrap().remove("iterations");
+        rec.as_object_mut().unwrap().remove("resultBytes");
         Ok(Step::Output(iterations))
     }
 

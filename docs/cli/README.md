@@ -17,6 +17,9 @@ All command output is JSON; errors use stderr and a nonzero exit code. Use `n3n 
 - `n3n workflow grant ID FILE`: explicitly approve capability JSON.
 - `n3n workflow import-n8n FILE`: produce a conversion report without silently saving.
 - `n3n runs list|get ID|cancel ID|resume ID|approve ID`
+- `n3n runs resume-wait RUN WAIT_ID [--payload JSON] [--early]`: continue a run paused on `flow.wait`; timer waits need `--early` before they are due
+- `n3n runs resume-token [--payload JSON]`: resume an event wait by the token printed when it started, read from standard input
+- `n3n expr eval EXPRESSION [--input JSON] [--strict] [--language 1|2]`: evaluate an expression offline with the engine's limits (docs/workflow-engine/expressions.md)
 - `n3n plugins list|install FILE|remove ID`
 - `n3n integrations list`
 - `n3n credentials list|set ID`: secret entry uses a hidden interactive prompt.

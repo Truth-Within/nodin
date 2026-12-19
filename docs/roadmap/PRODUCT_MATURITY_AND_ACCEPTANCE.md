@@ -379,15 +379,15 @@ Criteria are grouped by maturity level. A level is reached when every criterion 
 
 Living status, updated at the end of each milestone. Allowed values: *Not started*, *In progress*, *Implemented, not fully verified*, *Partially verified*, *Verified*, *Blocked*. A criterion is *Verified* only when every bullet is demonstrated under the rules in §2.0.
 
-Last update: 2026-12-19, end of Milestone C (branch `feature/c-registry`). Hosted CI last ran at `f6fee6a` (4 targets + cargo-audit, green), which included the registry, trust and portable engine tests. Runs from `12971ad` on were refused by GitHub for account billing, so the desktop IPC work and the final C changes are verified locally only (evidence/milestone-c-validation.txt) and are not counted as verified.
+Last update: 2026-12-19, end of Milestone D (branch `feature/d-expressions`, stacked on `feature/c-registry`, PR #12). Earlier: end of Milestone C. Hosted CI last ran at `f6fee6a` (4 targets + cargo-audit, green), which included the registry, trust and portable engine tests. Runs from `12971ad` on were refused by GitHub for account billing, so the desktop IPC work and the final C changes are verified locally only (evidence/milestone-c-validation.txt) and are not counted as verified.
 
 | Criterion | Status | Evidence and what remains |
 |---|---|---|
-| LF-1 | Not started | Milestone D. |
+| LF-1 | Implemented, not fully verified | D (`feature/d-expressions`, depends on PR #12). Every family has engine success and failure tests (`tests/control_flow.rs`, `tests/waits.rs`):<br>- IF with operators and groups;<br>- switch;<br>- bounded loops (with recovery mid-loop across an engine restart);<br>- merge in all four modes;<br>- error ports;<br>- version-pinned sub-workflows;<br>- `flow.wait` with persisted state.<br><br>Every family has a desktop smoke check: the 38-check smoke covers the IF, switch, loop, merge, error-port and sub-workflow run, plus the wait resumed from the inspector. All of this is local only; hosted CI is blocked by GitHub billing. |
 | LF-2 | Not started | H1. |
 | LF-3 | Not started | H1. |
 | LF-4 | Partially verified | Completed nodes are checkpointed and resume is reviewed (engine recovery tests in CI). No randomized kill test yet (H1). |
-| LF-5 | Not started | D. |
+| LF-5 | Implemented, not fully verified | D:<br>- the language has no I/O functions; unknown functions are refused at save;<br>- step and time limits stop with an error;<br>- strict mode makes missing paths errors;<br>- three proptest properties of 10,000 generated cases each find no panic or limit escape (`tests/expressions.rs`).<br><br>Local only; the 10,000-case run still has to run in hosted CI, which GitHub billing blocks. |
 | LF-6 | Not started | E. Interval scheduling exists only through `n3n up`. |
 | LF-7 | Not started | E. |
 | LF-8 | Not started | E. |
@@ -404,7 +404,7 @@ Last update: 2026-12-19, end of Milestone C (branch `feature/c-registry`). Hoste
 | LF-19 | Not started | L. |
 | LF-20 | Not started | O. |
 | LF-21 | Not started | S. Checksums and provenance files exist; nothing is signed. |
-| DE-1 | Implemented, not fully verified | All 13 built-in types are served by the registry with a JSON Schema, a hand-written or schema-generated form, and generated documentation (`n3n nodes docs`, committed as docs/workflow-engine/node-reference.md with a freshness test). `tests/golden_outputs.rs` reproduces outputs recorded with the pre-registry engine (main `0560abd`). Remaining: the golden and docs tests and the schema-form smoke check in hosted CI (billing). |
+| DE-1 | Implemented, not fully verified | All built-in types (13 in C, 20 after D) are served by the registry with a JSON Schema, a hand-written or schema-generated form, and generated documentation (`n3n nodes docs`, committed as docs/workflow-engine/node-reference.md with a freshness test). `tests/golden_outputs.rs` reproduces outputs recorded with the pre-registry engine (main `0560abd`). Remaining: the golden and docs tests and the schema-form smoke check in hosted CI (billing). |
 | DE-2 | Partially verified | Types are versioned `type@version` and pinned in run records (tested in hosted CI at `f6fee6a`); the expression-language version is pinned too and a newer version or unknown pinned type is refused before any state change (local only). Remaining: CI run; re-running historical snapshots after an engine upgrade on the deterministic fixture set (H1). |
 | DE-3 | Implemented, not fully verified | Signed packages (ed25519); the engine refuses tampered packages, untrusted or revoked keys and revoked plugins, at install and again before run, approve and resume (`tests/trust.rs`, hosted CI at `f6fee6a`). The trust store is listed and edited with `n3n trust`. Unsigned manifests install only with explicit development-mode consent (`--allow-unsigned`, native desktop confirmation), tested locally. Remaining: hosted CI for the consent tests (billing). |
 | DE-4 | Not started | I. |
@@ -432,4 +432,4 @@ Last update: 2026-12-19, end of Milestone C (branch `feature/c-registry`). Hoste
 | DX-1 | Not started | N2 (optional). |
 | DX-2 | Not started | N2 (optional). |
 
-**Summary:** 1 of 48 verified (LF-12); 7 partially verified (LF-4, LF-11, LF-14, LF-15, LF-16, LF-18, DE-2); 3 implemented, not fully verified (LF-10, DE-1, DE-3) pending hosted CI, which GitHub billing currently blocks; 37 not started; none blocked by design. Tier 1 (local-first production) needs all 21 LF criteria. Tier 2 and Tier 3 are not prerequisites for Tier 1.
+**Summary:** 1 of 48 verified (LF-12); 7 partially verified (LF-4, LF-11, LF-14, LF-15, LF-16, LF-18, DE-2); 5 implemented, not fully verified (LF-1, LF-5, LF-10, DE-1, DE-3) pending hosted CI, which GitHub billing currently blocks; 35 not started; none blocked by design. Tier 1 (local-first production) needs all 21 LF criteria. Tier 2 and Tier 3 are not prerequisites for Tier 1.

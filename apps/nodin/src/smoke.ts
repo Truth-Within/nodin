@@ -1060,6 +1060,29 @@ export async function runSmoke() {
           parameters: { value: "{{ input.error }}" },
         },
         { id: "join", type: "flow.merge", parameters: { mode: "waitAll" } },
+        {
+          id: "gate",
+          type: "logic.if@2",
+          parameters: {
+            combinator: "and",
+            conditions: [
+              { left: "{{ len(keys(input)) }}", operator: "equals", right: 2 },
+              {
+                combinator: "or",
+                conditions: [
+                  {
+                    left: "{{ input.big }}",
+                    operator: "startsWith",
+                    right: "big",
+                  },
+                  { left: "{{ input.big }}", operator: "isEmpty" },
+                ],
+              },
+            ],
+          },
+        },
+        { id: "two", type: "data.set", parameters: { value: "two inputs" } },
+        { id: "notTwo", type: "data.set", parameters: { value: "other" } },
       ],
       connections: [
         { from: "each", to: "call", port: "body" },
@@ -1069,6 +1092,9 @@ export async function runSmoke() {
         { from: "boom", to: "rescued", port: "error" },
         { from: "big", to: "join", port: "out" },
         { from: "rescued", to: "join", port: "out" },
+        { from: "join", to: "gate", port: "out" },
+        { from: "gate", to: "two", port: "true" },
+        { from: "gate", to: "notTwo", port: "false" },
       ],
     });
     buttonNamed("Refresh").click();
@@ -1076,7 +1102,7 @@ export async function runSmoke() {
       Array.from(select.options).some((o) => o.value === "smoke-d-flow"),
     );
     setField(select, "smoke-d-flow");
-    await until(() => canvasNodes().length === 7);
+    await until(() => canvasNodes().length === 10);
     buttonNamed("Run workflow").click();
     await until(() => statusText() === "Execution succeeded");
     const dRun = (await rpc<any[]>("runs", {})).find(
@@ -1086,6 +1112,8 @@ export async function runSmoke() {
       JSON.stringify(dRun?.nodes?.join?.output) !==
         JSON.stringify({ big: "big 12", rescued: "handled" }) ||
       dRun?.nodes?.boom?.handled !== true ||
+      dRun?.nodes?.two?.output !== "two inputs" ||
+      dRun?.nodes?.notTwo?.status !== "skipped" ||
       JSON.stringify(dRun?.nodes?.each?.output) !== "[2,4,6]"
     )
       throw new Error("D control-flow run: " + JSON.stringify(dRun?.nodes));
@@ -1227,7 +1255,7 @@ export async function runSmoke() {
           "new workflows default to expression language 2; every node shows an error output, a switch one output per case (renaming a case renames its output) and a loop each-item/done outputs",
           "the condition builder, switch, loop and node timeout forms persist their parameters and case/error connections",
           "the expression preview evaluates in the Rust engine and refuses functions outside the pure library",
-          "a loop, sub-workflow, switch, variable, handled error port and merge run from the editor",
+          "a loop, sub-workflow, switch, variable, handled error port, merge and an IF with operators and a nested or-group run from the editor",
           "a durable event wait is resumed with a payload from the execution inspector; the stored record never holds the wait token",
         ],
       },

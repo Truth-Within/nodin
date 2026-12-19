@@ -35,7 +35,7 @@
     "new workflows default to expression language 2; every node shows an error output, a switch one output per case (renaming a case renames its output) and a loop each-item/done outputs",
     "the condition builder, switch, loop and node timeout forms persist their parameters and case/error connections",
     "the expression preview evaluates in the Rust engine and refuses functions outside the pure library",
-    "a loop, sub-workflow, switch, variable, handled error port and merge run from the editor",
+    "a loop, sub-workflow, switch, variable, handled error port, merge and an IF with operators and a nested or-group run from the editor",
     "a durable event wait is resumed with a payload from the execution inspector; the stored record never holds the wait token",
     "independent filesystem content verification"
   ],
@@ -43,14 +43,14 @@
     {
       "approvals": [
         {
-          "at": 1797676249.7066953,
+          "at": 1797676540.2280953,
           "node": "approve"
         }
       ],
-      "created": 1797676249.5980427,
+      "created": 1797676540.116938,
       "expressionLanguage": 1,
-      "finished": 1797676249.711687,
-      "id": "1a052d5e-666c-4e76-abd2-4364ef2c9ece",
+      "finished": 1797676540.2364423,
+      "id": "45f82989-3063-484f-ae08-97de31b6216f",
       "input": null,
       "nodeTypes": {
         "approve": "flow.approval@1",
@@ -111,10 +111,10 @@
     },
     {
       "approvals": [],
-      "created": 1797676249.5452306,
+      "created": 1797676540.063717,
       "expressionLanguage": 1,
-      "finished": 1797676249.5491023,
-      "id": "2d1a1ea5-de23-45d5-a659-7aaf63f82e47",
+      "finished": 1797676540.0658307,
+      "id": "d9fbfb9c-44e1-4104-8ed5-96ae1d5a017f",
       "input": null,
       "nodeTypes": {
         "message": "data.set@1",

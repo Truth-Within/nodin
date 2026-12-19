@@ -1,0 +1,84 @@
+{
+  "hello.json": {
+    "nodes": {
+      "message": {
+        "output": {
+          "items": [
+            1,
+            2,
+            3
+          ],
+          "message": "The Knot Tied Inside.",
+          "product": "nodin"
+        },
+        "status": "succeeded"
+      },
+      "review": {
+        "output": {
+          "items": [
+            1,
+            2,
+            3
+          ],
+          "message": "The Knot Tied Inside.",
+          "product": "nodin"
+        },
+        "status": "succeeded"
+      },
+      "start": {
+        "output": null,
+        "status": "succeeded"
+      }
+    },
+    "status": "succeeded"
+  },
+  "rust-files.json": {
+    "nodes": {
+      "read": {
+        "output": {
+          "path": "nodin-report.txt",
+          "text": "The Knot Tied Inside."
+        },
+        "status": "succeeded"
+      },
+      "write": {
+        "output": {
+          "bytes": 21,
+          "created": true,
+          "path": "nodin-report.txt"
+        },
+        "status": "succeeded"
+      }
+    },
+    "status": "succeeded"
+  },
+  "rust-hello.json": {
+    "nodes": {
+      "message": {
+        "output": {
+          "engine": "Rust",
+          "message": "The Knot Tied Inside."
+        },
+        "status": "succeeded"
+      },
+      "start": {
+        "output": {
+          "name": "nodin"
+        },
+        "status": "succeeded"
+      }
+    },
+    "status": "succeeded"
+  },
+  "rust-plugin.json": {
+    "nodes": {
+      "greeting": {
+        "output": {
+          "greeting": "Hello from a local nodin plugin"
+        },
+        "status": "succeeded"
+      }
+    },
+    "status": "succeeded"
+  }
+}

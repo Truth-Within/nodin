@@ -25,7 +25,7 @@ Built-in types (13): `trigger.manual`, `data.identity`, `data.set`, `data.map`, 
 ## Versions and pinning
 
 - A workflow may name a type with or without a version. `data.set` resolves to `data.set@1`, exactly as before the registry existed, so saved workflows do not change.
-- Each new run records `nodeTypes: {nodeId: "type@version"}` and `expressionLanguage` (currently 1). Resume and approval execute the pinned version, even after a newer version is added.
+- Each new run records `nodeTypes: {nodeId: "type@version"}` and `expressionLanguage`: the workflow's `settings.expressionLanguage`, 1 when absent (docs/workflow-engine/expressions.md). Resume and approval execute the pinned version, even after a newer version is added.
 - A run whose pins this engine cannot honour (a newer expression-language version, or a pinned type that is not registered) is refused before approval or resume change any state, and stays `waiting_approval` or failed for a newer release to continue.
 - Older run records without `nodeTypes` resume with version 1, the only version that existed when they were written.
 - An unknown type or version fails validation with `Unsupported node type: …`.
@@ -56,7 +56,7 @@ A string containing an expression (`{{ … }}`) satisfies any schema, because it
 
 ## Identical outputs
 
-`tests/golden_outputs.rs` runs all 13 built-in types: data, branching (both ports), delay, failure, approval before and after, files through a folder grant, and HTTP through an origin grant. It compares status, output and error for every node with `tests/fixtures/node-outputs.json`. That fixture was recorded by running the same test file against the pre-registry engine (main at `0560abd`).
+`tests/golden_outputs.rs` runs the 13 types that existed before Milestone D: data, branching (both ports), delay, failure, approval before and after, files through a folder grant, and HTTP through an origin grant. It compares status, output and error for every node with `tests/fixtures/node-outputs.json`. That fixture was recorded by running the same test file against the pre-registry engine (main at `0560abd`). The Milestone D types are appended to the registry and tested in `tests/control_flow.rs` and `tests/waits.rs`; `tests/examples.rs` checks the shipped examples against outputs recorded before D.
 
 ## Inspecting the registry
 

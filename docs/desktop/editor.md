@@ -30,8 +30,26 @@ On narrow windows the panels stack vertically above and below the canvas.
 **always**. Connections remember which output they leave from and are saved as
 the engine's `true`, `false` or `out` port. At run time the engine follows the
 branch matching the condition and marks the other branch *skipped*. Other node
-types have a single output. Port rules are validated by the engine: only
-`logic.if` may use `true`/`false`.
+types have a single main output (plus **on error**, see below). Port rules
+are validated by the engine: only `logic.if` may use `true`/`false`.
+
+## Control flow (Milestone D)
+
+Every node has an orange **on error** output. Connecting it handles that node's
+failures, and the run continues. A **switch** shows one output per case plus
+its fallback; renaming a case renames its output. A **loop** has **each item**
+(the loop body) and **done** outputs. Forms cover the condition builder of
+`logic.if@2` (operators and nested and/or groups), switch cases, loops, merge
+modes, sub-workflows (chosen from saved workflows), waits and variables. Each
+node has a **Node timeout** and an **Expression preview**: the preview is
+evaluated by the Rust engine, using the workflow's language, without side
+effects. **Workflow settings** choose the expression language (new workflows
+start with 2), strict expressions and an error workflow. Waiting runs show what
+they wait for in the execution inspector, and **Resume wait** continues them
+with an optional JSON payload. A timer that is not yet due is resumed only
+after the dialog says it resumes early. See
+[control flow](../workflow-engine/control-flow.md) and
+[expressions](../workflow-engine/expressions.md).
 
 ## Node forms and Advanced JSON
 

@@ -552,3 +552,28 @@ async fn a_failed_loop_resumes_from_the_failed_iteration() {
         assert!(folder.path().join(format!("out-{i}.txt")).exists());
     }
 }
+
+#[tokio::test]
+async fn loop_results_kept_in_the_record_are_bounded() {
+    let (_s, e) = engine();
+    // Each iteration keeps a ~1 MiB result; 17 of them exceed the 16 MiB bound.
+    let w = wf(
+        "big-loop",
+        json!([
+            {"id":"each","type":"flow.loop","parameters":{"items":"{{ range(40) }}"}},
+            {"id":"blob","type":"data.set","parameters":{"value":"x".repeat(1024 * 1024)}}
+        ]),
+        json!([{"from":"each","to":"blob","port":"body"}]),
+    );
+    let r = run(&e, &w, json!(null)).await;
+    assert_eq!(r["status"], "failed");
+    assert!(
+        r["error"]
+            .as_str()
+            .unwrap()
+            .contains("exceed 16 MiB at iteration 15"),
+        "{}",
+        r["error"]
+    );
+    assert_eq!(r["nodes"]["each"]["retryable"], false);
+}

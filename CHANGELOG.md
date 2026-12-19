@@ -5,6 +5,7 @@ All versions are development previews. Nothing here is a stable or signed releas
 ## Unreleased — 0.2.0-dev.1 (Rust native architecture)
 
 ### Security
+- Expressions cannot perform I/O or read the clock, randomness or credentials, and every evaluation is bounded (100,000 steps, 250 ms, depth 64, 1 MiB strings, 100,000 items). A property-test suite runs 10,000 generated cases per test. Loop results kept in a run are capped at 16 MiB. Sub-workflows never inherit the caller's grants. Wait tokens are 256-bit, single-use and never stored in plain text.
 - Signed plugin packages (schema 8, ADR-015): schema-2 manifests install only from ed25519-signed packages whose key is in the local trust store; `n3n plugins keygen|sign|revoke|unrevoke|revocations` and `n3n trust list|add|remove|revoke|unrevoke`. Revoked or untrusted plugins are blocked at install, in the catalogue, and before run, approval and resume change any state.
 - Unsigned plugin manifests are a development mode (DE-3): `n3n plugins install` needs `--allow-unsigned` and the desktop asks for native confirmation. Already-installed unsigned plugins keep working.
 - Scoped desktop IPC (ADR-006 complete): the generic `engine_call` command is removed; the webview calls one named command per operation, and plugin removal now needs native confirmation.
@@ -19,6 +20,31 @@ All versions are development previews. Nothing here is a stable or signed releas
 - Added the `cargo audit` CI workflow (`security-audit.yml`, pushes, pull requests and weekly). It fails on RustSec vulnerabilities and keeps informational warnings visible. Policy: `docs/development/security-audit.md`.
 
 ### Added
+- Milestone D control flow (docs/workflow-engine/control-flow.md):
+  - `logic.if@2` with operators and nested and/or groups;
+  - `logic.switch@1` with one output per case;
+  - `flow.merge@1` (append, waitAll, first, byKey);
+  - bounded `flow.loop@1`, which resumes from the iteration that stopped and scopes approvals per iteration;
+  - version-pinned `flow.subworkflow@1`, which uses the child's own grants;
+  - `data.setVariable@1`;
+  - an `error` output on every node;
+  - permanent and retryable error classification;
+  - per-node timeouts;
+  - `settings.errorWorkflow`.
+- Expression language 2 (ADR-007, docs/workflow-engine/expressions.md):
+  - opt in with `settings.expressionLanguage: 2`; new desktop workflows default to it;
+  - interpolation, operators and 39 pure functions;
+  - step, time, depth and size limits;
+  - strict mode;
+  - syntax checked on save;
+  - `n3n expr eval`.
+
+  Language 1 workflows behave exactly as before, and the shipped examples give identical results (`tests/examples.rs`).
+- Durable waits (ADR-010): `flow.wait@1` persists `waiting_timer`/`waiting_event` state and survives restarts. It resumes once by wait id (`n3n runs resume-wait`, desktop **Resume wait**) or by a single-use token stored only as a SHA-256 hash (`n3n runs resume-token`). Automatic timing arrives with H1.
+- Desktop:
+  - control-flow forms, dynamic case and error outputs, node timeout, expression preview, wait resume;
+  - the node library lists later versions as `kind@version`;
+  - the desktop smoke suite has 38 checks.
 - Node registry (ADR-001): descriptors with capabilities, ports, parameter and output schemas, and handlers replace the hard-coded type list. Types are versioned (`kind@version`, unversioned means `@1`) and runs pin the version of every node. Parameter schemas are enforced on save. `n3n nodes list|describe` (docs/workflow-engine/node-registry.md).
 - Runs pin the expression-language version next to node-type pins and refuse to continue when it is newer than the engine supports (DE-2). A golden test proves all 13 built-in types give the same outputs as the pre-registry engine (DE-1). `n3n nodes docs` generates the committed node reference.
 - Portable workflow export format v1 (ADR-017) with required node types and plugins and credential aliases; imports refuse newer formats and missing plugins and never grant access (docs/workflow-engine/portable-format.md).
