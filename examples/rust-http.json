@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "rust-http",
+  "name": "Read an authorized local HTTP service",
+  "nodes": [{"id":"request","type":"http.request","parameters":{"url":"http://127.0.0.1:8080/","method":"GET","timeout":10}}],
+  "connections": [],
+  "settings": {"timeout":30}
+}

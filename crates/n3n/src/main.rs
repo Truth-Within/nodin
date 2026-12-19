@@ -18,6 +18,10 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Action {
+    Credentials {
+        #[command(subcommand)]
+        command: CredentialAction,
+    },
     Permissions {
         #[command(subcommand)]
         command: PermissionAction,
@@ -52,7 +56,40 @@ enum Action {
     },
 }
 #[derive(Subcommand)]
+enum CredentialAction {
+    List,
+    Set {
+        id: String,
+        #[arg(long)]
+        stdin: bool,
+        #[arg(long)]
+        replace: bool,
+    },
+    Delete {
+        id: String,
+    },
+    Grant {
+        workflow: String,
+        credential: String,
+    },
+    Revoke {
+        workflow: String,
+        credential: String,
+    },
+    Grants,
+}
+#[derive(Subcommand)]
 enum PermissionAction {
+    GrantHttp {
+        id: String,
+        origin: String,
+        #[arg(long, value_delimiter = ',', default_value = "GET")]
+        methods: Vec<String>,
+    },
+    RevokeHttp {
+        id: String,
+    },
+    HttpList,
     List,
     GrantFiles {
         id: String,
@@ -66,10 +103,21 @@ enum PermissionAction {
 }
 #[derive(Subcommand)]
 enum RunAction {
+    Resume {
+        id: String,
+        #[arg(long)]
+        acknowledge_side_effects: bool,
+    },
     List,
-    Get { id: String },
-    Approve { id: String },
-    Cancel { id: String },
+    Get {
+        id: String,
+    },
+    Approve {
+        id: String,
+    },
+    Cancel {
+        id: String,
+    },
 }
 #[derive(Subcommand)]
 enum EngineAction {
@@ -132,7 +180,47 @@ async fn run() -> Result<()> {
     let root = cli.home.unwrap_or_else(nodin_core::home);
     let engine = Engine::open(&root)?;
     let value = match cli.command {
+        Action::Credentials { command } => match command {
+            CredentialAction::List => json!(engine.credentials()?),
+            CredentialAction::Grants => json!(engine.credential_grants()?),
+            CredentialAction::Grant {
+                workflow,
+                credential,
+            } => engine.grant_credential(&workflow, &credential)?,
+            CredentialAction::Revoke {
+                workflow,
+                credential,
+            } => engine.revoke_credential(&workflow, &credential)?,
+            CredentialAction::Delete { id } => engine.delete_credential(&id).await?,
+            CredentialAction::Set { id, stdin, replace } => {
+                let secret = if stdin {
+                    use std::io::Read;
+                    let mut secret = zeroize::Zeroizing::new(String::new());
+                    std::io::stdin().take(4098).read_to_string(&mut secret)?;
+                    if secret.len() > 4097 {
+                        bail!("Credential input exceeds limit")
+                    }
+                    if secret.ends_with('\n') {
+                        secret.pop();
+                        if secret.ends_with('\r') {
+                            secret.pop();
+                        }
+                    }
+                    secret
+                } else {
+                    zeroize::Zeroizing::new(rpassword::prompt_password("Bearer token (hidden): ")?)
+                };
+                engine.set_credential(&id, secret, replace).await?
+            }
+        },
         Action::Permissions { command } => match command {
+            PermissionAction::GrantHttp {
+                id,
+                origin,
+                methods,
+            } => engine.grant_http(&id, &origin, &methods)?,
+            PermissionAction::RevokeHttp { id } => engine.revoke_http(&id)?,
+            PermissionAction::HttpList => json!(engine.http_grants()?),
             PermissionAction::List => json!(engine.file_grants()?),
             PermissionAction::GrantFiles { id, root, write } => {
                 engine.grant_files(&id, &root, write)?
@@ -170,6 +258,17 @@ async fn run() -> Result<()> {
             WorkflowAction::Unschedule { id } => engine.unschedule(&id)?,
         },
         Action::Runs { command } => match command.unwrap_or(RunAction::List) {
+            RunAction::Resume {
+                id,
+                acknowledge_side_effects,
+            } => {
+                let result = engine.resume(&id, acknowledge_side_effects).await?;
+                if result["status"] != "succeeded" {
+                    println!("{}", result);
+                    std::process::exit(2);
+                }
+                result
+            }
             RunAction::List => json!(engine.runs()?),
             RunAction::Get { id } => engine.run_record(&id)?,
             RunAction::Cancel { id } => engine.cancel(&id)?,

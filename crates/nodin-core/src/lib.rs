@@ -25,10 +25,15 @@ pub const TYPES: &[&str] = &[
     "file.create",
     "file.list",
     "file.mkdir",
+    "http.request",
 ];
+mod credentials;
 mod filesystem;
+mod http;
 mod plugins;
+mod recovery;
 pub use plugins::Plugin;
+pub type SecretString = zeroize::Zeroizing<String>;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Node {
     pub id: String,
@@ -188,7 +193,17 @@ impl Engine {
           CREATE TABLE IF NOT EXISTS cancellations(id TEXT PRIMARY KEY,requested REAL NOT NULL);
           INSERT OR IGNORE INTO migrations VALUES(3);
           CREATE TABLE IF NOT EXISTS file_grants(id TEXT PRIMARY KEY,workflow TEXT NOT NULL,root TEXT NOT NULL,writable INTEGER NOT NULL);
-          INSERT OR IGNORE INTO migrations VALUES(4);")?;
+          INSERT OR IGNORE INTO migrations VALUES(4);
+          CREATE TABLE IF NOT EXISTS http_grants(id TEXT PRIMARY KEY,workflow TEXT NOT NULL,origin TEXT NOT NULL,methods TEXT NOT NULL);
+          INSERT OR IGNORE INTO migrations VALUES(5);
+          CREATE TABLE IF NOT EXISTS local_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS credentials(id TEXT PRIMARY KEY,store_key TEXT NOT NULL UNIQUE);
+          CREATE TABLE IF NOT EXISTS credential_grants(workflow TEXT NOT NULL,credential TEXT NOT NULL,definition TEXT NOT NULL,PRIMARY KEY(workflow,credential));
+          INSERT OR IGNORE INTO migrations VALUES(6);")?;
+        db.execute(
+            "INSERT OR IGNORE INTO local_settings VALUES('credential_profile',?)",
+            [uuid::Uuid::new_v4().to_string()],
+        )?;
         Ok(Self {
             db: Arc::new(Mutex::new(db)),
             root: root.as_ref().to_owned(),
@@ -263,11 +278,14 @@ impl Engine {
     pub async fn run(&self, id: &str, input: Value) -> Result<Value> {
         let w = self.expand_plugins(&self.workflow(id)?)?;
         validate(&w)?;
-        let r = json!({"id":uuid::Uuid::new_v4().to_string(),"workflow_id":id,"created":now(),"status":"running","nodes":{},"workflow":w,"input":input,"approvals":[]});
+        let run_id = uuid::Uuid::new_v4().to_string();
+        let _lease = self.lock_run(&run_id)?;
+        let r = json!({"id":run_id,"workflow_id":id,"created":now(),"status":"running","nodes":{},"workflow":w,"input":input,"approvals":[]});
         self.checkpoint(&r)?;
         self.execute_run(w, input, r).await
     }
     pub async fn approve(&self, id: &str) -> Result<Value> {
+        let _lease = self.lock_run(id)?;
         let mut r = self.run_record(id)?;
         if r["status"] != "waiting_approval" {
             bail!("Only a waiting approval can be approved")
@@ -426,6 +444,8 @@ impl Engine {
                     self.checkpoint(&r)?;
                     let result = if n.kind.starts_with("file.") {
                         self.execute_file(&w, n, &env).await
+                    } else if n.kind == "http.request" {
+                        self.execute_http(&w, n, &env).await
                     } else {
                         execute(n, &data, &env).await
                     };

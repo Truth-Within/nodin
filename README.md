@@ -37,9 +37,13 @@ n3n runs cancel RUN_ID
 n3n plugins list
 ```
 
-Declarative data plugins can be validated, installed, updated explicitly and removed through the native CLI or desktop. See [Plugin SDK](docs/plugin-sdk/README.md). Executable adapters are not implemented. Scoped filesystem nodes require explicit folder grants; see [filesystem integration](docs/integrations/filesystem.md). Network, command execution and credential access are not implemented yet.
+Declarative data plugins can be validated, installed, updated explicitly and removed through the native CLI or desktop. See [Plugin SDK](docs/plugin-sdk/README.md). Executable adapters are not implemented. Scoped filesystem nodes require explicit folder grants; see [filesystem integration](docs/integrations/filesystem.md). HTTP and native credential access require separate explicit grants; command execution is not implemented yet.
 
 ## Builds and compatibility
 `npm run desktop:build` builds Tauri native bundles. GitHub Actions defines Ubuntu x64, Windows x64, macOS Intel and Apple Silicon builds, engine tests and CLI runtime checks. A configured matrix is not evidence of passing builds. Linux RPM/DEB/AppImage, Windows EXE/MSI and macOS APP/DMG are target formats. Signing credentials have not been supplied; developer packages must not be called signed releases or notarized macOS distributions.
 
 The Python/Electron prototype is archived in `legacy/python-electron` and Git commit `57fb7c1`. Old installers in the local release directory are prototype artifacts, not Rust releases. No n8n source/assets are incorporated. No public package namespace or nodin.dev ownership is claimed.
+
+Scoped HTTP requests are available through the shared Rust engine with explicit origin/method grants. See [HTTP integration](docs/integrations/http.md) for usage and limitations. Bearer authentication uses the [native credential store](docs/integrations/credentials.md); OAuth and an encrypted portable fallback remain unimplemented.
+
+Interrupted and failed runs support [reviewed recovery](docs/workflow-engine/recovery.md). Completed checkpoints are preserved; uncertain external effects require explicit acknowledgement before retrying.

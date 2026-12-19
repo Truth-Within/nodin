@@ -209,3 +209,145 @@ fn native_cli_scoped_file_access() {
         .status
         .success());
 }
+
+#[test]
+fn http_permissions_are_available_across_cli_processes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("http.json");
+    std::fs::write(&path, r#"{"schemaVersion":1,"id":"http","name":"HTTP","nodes":[{"id":"a","type":"http.request","parameters":{"url":"http://127.0.0.1:1/"}}]}"#).unwrap();
+    let call = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_n3n"))
+            .arg("--home")
+            .arg(dir.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert!(call(&["workflow", "import", path.to_str().unwrap()])
+        .status
+        .success());
+    assert!(!call(&[
+        "permissions",
+        "grant-http",
+        "http",
+        "http://127.0.0.1:1/path"
+    ])
+    .status
+    .success());
+    assert!(call(&[
+        "permissions",
+        "grant-http",
+        "http",
+        "http://127.0.0.1:1",
+        "--methods",
+        "GET,HEAD"
+    ])
+    .status
+    .success());
+    let grants: serde_json::Value =
+        serde_json::from_slice(&call(&["permissions", "http-list"]).stdout).unwrap();
+    assert_eq!(grants[0]["methods"], serde_json::json!(["GET", "HEAD"]));
+    assert!(call(&["permissions", "revoke-http", "http"])
+        .status
+        .success());
+    let grants: serde_json::Value =
+        serde_json::from_slice(&call(&["permissions", "http-list"]).stdout).unwrap();
+    assert_eq!(grants, serde_json::json!([]));
+}
+
+#[test]
+#[ignore = "Requires an unlocked native OS credential store"]
+fn native_cli_secret_input_is_not_echoed() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let dir = tempfile::tempdir().unwrap();
+    let secret = format!(
+        "disposable-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_n3n"))
+        .arg("--home")
+        .arg(dir.path())
+        .args(["credentials", "set", "cli-test", "--stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(secret.as_bytes())
+        .unwrap();
+    let result = child.wait_with_output().unwrap();
+    let cleanup = Command::new(env!("CARGO_BIN_EXE_n3n"))
+        .arg("--home")
+        .arg(dir.path())
+        .args(["credentials", "delete", "cli-test"])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "Credential CLI storage failed");
+    assert!(cleanup.status.success(), "Credential CLI cleanup failed");
+    assert!(!String::from_utf8_lossy(&result.stdout).contains(&secret));
+    assert!(!String::from_utf8_lossy(&result.stderr).contains(&secret));
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&result.stdout).unwrap()["stored"],
+        true
+    );
+}
+
+#[test]
+fn killed_cli_recovers_from_saved_checkpoint_without_repeating_completed_file() {
+    use std::process::Stdio;
+    let state = tempfile::tempdir().unwrap();
+    let files = tempfile::tempdir().unwrap();
+    let engine = nodin_core::Engine::open(state.path()).unwrap();
+    let workflow: nodin_core::Workflow=serde_json::from_value(serde_json::json!({"schemaVersion":1,"id":"crash","name":"Crash recovery","nodes":[{"id":"create","type":"file.create","parameters":{"path":"once.txt","text":"completed before interruption"}},{"id":"delay","type":"flow.delay","parameters":{"seconds":0.8}},{"id":"end","type":"data.set","parameters":{"value":42}}],"connections":[{"from":"create","to":"delay"},{"from":"delay","to":"end"}]})).unwrap();
+    engine.save(&workflow).unwrap();
+    engine.grant_files("crash", files.path(), true).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_n3n"))
+        .arg("--home")
+        .arg(state.path())
+        .args(["workflow", "run", "crash"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut checkpoint = None;
+    for _ in 0..200 {
+        if let Some(run) = engine.runs().unwrap().first() {
+            if run["nodes"]["delay"]["status"] == "running" {
+                checkpoint = Some(run.clone());
+                break;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let _ = child.kill();
+    child.wait().unwrap();
+    let run = checkpoint.expect("Child must reach persisted delay checkpoint");
+    let id = run["id"].as_str().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_n3n"))
+        .arg("--home")
+        .arg(state.path())
+        .args(["runs", "resume", id, "--acknowledge-side-effects"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let resumed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(resumed["nodes"]["create"], run["nodes"]["create"]);
+    assert_eq!(resumed["nodes"]["end"]["output"], 42);
+    assert_eq!(resumed["recoveries"][0]["previousStatus"], "running");
+    assert_eq!(
+        std::fs::read_to_string(files.path().join("once.txt")).unwrap(),
+        "completed before interruption"
+    );
+}

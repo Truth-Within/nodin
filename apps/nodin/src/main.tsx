@@ -49,6 +49,18 @@ function App() {
   );
   const [library, setLibrary] = useState<string[]>([]);
   const [folderRoot, setFolderRoot] = useState("");
+  const [credentialId, setCredentialId] = useState("");
+  const [credentialSecret, setCredentialSecret] = useState("");
+  const [replaceCredential, setReplaceCredential] = useState(false);
+  const [credentials, setCredentials] = useState<{ id: string }[]>([]);
+  const [credentialGrants, setCredentialGrants] = useState<
+    { workflow: string; credential: string }[]
+  >([]);
+  const [httpOrigin, setHttpOrigin] = useState("");
+  const [httpMethods, setHttpMethods] = useState("GET");
+  const [httpGrants, setHttpGrants] = useState<
+    { workflow: string; origin: string; methods: string[] }[]
+  >([]);
   const [allowWrite, setAllowWrite] = useState(false);
   const [fileGrants, setFileGrants] = useState<
     { workflow: string; root: string; writable: boolean }[]
@@ -62,6 +74,7 @@ function App() {
   const [config, setConfig] = useState("{}");
   const [message, setMessage] = useState("Ready");
   const [runs, setRuns] = useState<Run[]>([]);
+  const [pendingResume, setPendingResume] = useState<Run | null>(null);
   const [busy, setBusy] = useState(false);
   const [light, setLight] = useState(false);
   const [search, setSearch] = useState("");
@@ -72,6 +85,9 @@ function App() {
     setLibrary(await rpc("integrations"));
     setPlugins(await rpc("plugins"));
     setFileGrants(await rpc("file_grants"));
+    setHttpGrants(await rpc("http_grants"));
+    setCredentials(await rpc("credentials"));
+    setCredentialGrants(await rpc("credential_grants"));
   };
   useEffect(() => {
     refresh().catch(report);
@@ -357,7 +373,185 @@ function App() {
               another node’s upper handle.
             </p>
           )}
+          <details>
+            <summary>Credentials</summary>
+            <p>
+              Bearer tokens are stored in your operating system’s secure store.
+              Each workflow needs separate credential and HTTP permissions.
+            </p>
+            <input
+              aria-label="Credential identifier"
+              placeholder="Credential identifier"
+              value={credentialId}
+              onChange={(e) => setCredentialId(e.target.value)}
+            />
+            <input
+              aria-label="Bearer token"
+              type="password"
+              autoComplete="off"
+              value={credentialSecret}
+              onChange={(e) => setCredentialSecret(e.target.value)}
+            />
+            <label>
+              <input
+                type="checkbox"
+                checked={replaceCredential}
+                onChange={(e) => setReplaceCredential(e.target.checked)}
+              />
+              Replace existing credential (revokes its grants)
+            </label>
+            <button
+              disabled={!credentialId || !credentialSecret || busy}
+              onClick={async () => {
+                const secret = credentialSecret;
+                setCredentialSecret("");
+                setBusy(true);
+                try {
+                  const stored = await rpc<{ oldEntryRemoved: boolean }>(
+                    "credential_set",
+                    {
+                      id: credentialId,
+                      secret,
+                      replace: replaceCredential,
+                    },
+                  );
+                  await refresh();
+                  setMessage(
+                    stored.oldEntryRemoved
+                      ? "Credential stored securely"
+                      : "Credential stored; remove the obsolete nodin entry using your OS credential manager",
+                  );
+                } catch (e) {
+                  report(e);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Store credential
+            </button>
+            {credentials.map((c) => (
+              <div key={c.id}>
+                <code>{c.id}</code>
+                <button
+                  disabled={!id || busy}
+                  onClick={async () => {
+                    try {
+                      await save();
+                      await rpc("credential_grant", {
+                        workflow: id,
+                        credential: c.id,
+                      });
+                      await refresh();
+                      setMessage(
+                        "Credential granted to this workflow definition",
+                      );
+                    } catch (e) {
+                      report(e);
+                    }
+                  }}
+                >
+                  Grant {c.id} to workflow
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={async () => {
+                    try {
+                      await rpc("credential_delete", { id: c.id });
+                      await refresh();
+                      setMessage("Credential deleted");
+                    } catch (e) {
+                      report(e);
+                    }
+                  }}
+                >
+                  Delete credential {c.id}
+                </button>
+              </div>
+            ))}
+            {credentialGrants
+              .filter((g) => g.workflow === id)
+              .map((g) => (
+                <button
+                  key={g.credential}
+                  onClick={async () => {
+                    try {
+                      await rpc("credential_revoke", {
+                        workflow: id,
+                        credential: g.credential,
+                      });
+                      await refresh();
+                      setMessage("Credential access revoked");
+                    } catch (e) {
+                      report(e);
+                    }
+                  }}
+                >
+                  Revoke credential {g.credential}
+                </button>
+              ))}
+          </details>
           <h2>Execution history</h2>
+          <details>
+            <summary>HTTP permissions</summary>
+            <p>
+              Allow this saved workflow to contact one origin with explicit
+              methods. POST, PUT, PATCH and DELETE may change remote data.
+              Redirects are refused.
+            </p>
+            <input
+              aria-label="Allowed HTTP origin"
+              placeholder="https://example.com"
+              value={httpOrigin}
+              onChange={(e) => setHttpOrigin(e.target.value)}
+            />
+            <input
+              aria-label="Allowed HTTP methods"
+              value={httpMethods}
+              onChange={(e) => setHttpMethods(e.target.value)}
+            />
+            <button
+              disabled={!id || !httpOrigin || busy}
+              onClick={async () => {
+                try {
+                  await save();
+                  await rpc("grant_http", {
+                    id,
+                    origin: httpOrigin,
+                    methods: httpMethods.split(",").map((m) => m.trim()),
+                  });
+                  await refresh();
+                  setMessage("HTTP access granted to this workflow definition");
+                } catch (e) {
+                  report(e);
+                }
+              }}
+            >
+              Save and grant HTTP access
+            </button>
+            {httpGrants
+              .filter((g) => g.workflow === id)
+              .map((g) => (
+                <div key={g.workflow}>
+                  <p>
+                    {g.origin} — {g.methods.join(", ")}
+                  </p>
+                  <button
+                    onClick={async () => {
+                      try {
+                        await rpc("revoke_http", { id });
+                        await refresh();
+                        setMessage("HTTP grant revoked");
+                      } catch (e) {
+                        report(e);
+                      }
+                    }}
+                  >
+                    Revoke HTTP access
+                  </button>
+                </div>
+              ))}
+          </details>
           <details>
             <summary>Folder permissions</summary>
             <p>
@@ -422,7 +616,55 @@ function App() {
                 </div>
               ))}
           </details>
+          {pendingResume && (
+            <section role="dialog" aria-label="Review execution recovery">
+              <h3>Review before resuming</h3>
+              <p>
+                An interrupted operation may already have changed files or
+                remote data. Completed steps stay completed; unfinished steps
+                may repeat effects. Active executions cannot resume.
+              </p>
+              <pre>{JSON.stringify(pendingResume, null, 2)}</pre>
+              <button
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    const result = await rpc<{ status: string }>("resume", {
+                      id: pendingResume.id,
+                      acknowledgeSideEffects: true,
+                    });
+                    await refresh();
+                    setMessage("Resumed execution " + result.status);
+                    setPendingResume(null);
+                  } catch (e) {
+                    report(e);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Resume reviewed execution
+              </button>
+              <button disabled={busy} onClick={() => setPendingResume(null)}>
+                Keep execution stopped
+              </button>
+            </section>
+          )}
           <button onClick={() => refresh().catch(report)}>Refresh</button>
+          {runs
+            .filter((r) =>
+              ["running", "failed", "timed_out"].includes(r.status),
+            )
+            .map((r) => (
+              <button
+                key={"resume-" + r.id}
+                disabled={busy}
+                onClick={() => setPendingResume(r)}
+              >
+                Resume {r.workflow_id} ({r.id.slice(0, 8)})
+              </button>
+            ))}
           {runs
             .filter((r) => ["running", "waiting_approval"].includes(r.status))
             .map((r) => (
