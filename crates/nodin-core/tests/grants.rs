@@ -218,6 +218,26 @@ async fn audit_log_is_append_only() {
         .is_err());
     assert!(conn.execute("DELETE FROM audit_events", []).is_err());
     assert_eq!(e.audit_events(None, 10).unwrap().len(), 2);
+
+    // Plugin installation and removal, and data deletion, are audited too.
+    let plugin: nodin_core::Plugin = serde_json::from_value(json!({
+        "schemaVersion":1,"id":"audited","name":"Audited","version":"1.0.0",
+        "base":"data.set","parameters":{"value":1}
+    }))
+    .unwrap();
+    e.install_plugin(&plugin, false).unwrap();
+    e.remove_plugin("audited").unwrap();
+    e.delete_workflow("w").unwrap();
+    let actions: Vec<_> = e
+        .audit_events(None, 10)
+        .unwrap()
+        .iter()
+        .map(|a| a["action"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        &actions[..3],
+        ["workflow.deleted", "plugin.removed", "plugin.installed"]
+    );
 }
 
 /// Build a schema-6 database exactly as the previous release created it.
@@ -484,4 +504,63 @@ fn migration_never_widens_scope_property() {
         assert_eq!(h["methods"], json!(methods), "case {case}");
         assert_eq!(e.grants(Some("w")).unwrap().len(), 2, "case {case}");
     }
+}
+
+/// LF-12: label and description edits keep an HTTP grant; changing the
+/// method, the credential a request sends or the URL origin invalidates it.
+#[tokio::test]
+async fn http_grant_tracks_method_credential_and_origin_but_not_labels() {
+    let state = tempfile::tempdir().unwrap();
+    let e = Engine::open(state.path()).unwrap();
+    let w = workflow(json!([
+        {"id":"a","type":"http.request","parameters":{"url":"https://api.example.com/v1","method":"GET"}}
+    ]));
+    e.save(&w).unwrap();
+    e.grant_http(
+        "w",
+        "https://api.example.com",
+        &["GET".into(), "POST".into()],
+    )
+    .unwrap();
+    let state_of = |e: &Engine| e.http_grants().unwrap()[0]["state"].clone();
+
+    let mut labelled = w.clone();
+    labelled.name = "Renamed workflow".into();
+    labelled.nodes[0]
+        .extra
+        .insert("label".into(), json!("Fetch"));
+    labelled.nodes[0]
+        .extra
+        .insert("description".into(), json!("Reads the API"));
+    labelled.nodes[0].position = json!({"x": 10, "y": 20});
+    e.save(&labelled).unwrap();
+    assert_eq!(state_of(&e), "valid");
+
+    for (field, value) in [
+        ("method", json!("POST")),
+        ("credential", json!("api-token")),
+    ] {
+        let mut changed = labelled.clone();
+        changed.nodes[0].parameters[field] = value;
+        e.save(&changed).unwrap();
+        assert_eq!(state_of(&e), "invalid", "{field} change must invalidate");
+        e.save(&labelled).unwrap();
+        assert_eq!(state_of(&e), "valid", "restoring {field} revalidates");
+    }
+
+    // Moving the request to another origin leaves the old origin's grant with
+    // no uses (narrowed, never widened) and the new origin ungranted.
+    let mut moved = labelled.clone();
+    moved.nodes[0].parameters["url"] = json!("https://other.example.com/v1");
+    e.save(&moved).unwrap();
+    assert_eq!(e.grants(Some("w")).unwrap()[0]["uses"], 0);
+    let run = e.run("w", Value::Null).await.unwrap();
+    assert_eq!(run["status"], "failed");
+    assert!(
+        run["error"].as_str().unwrap().contains("outside the grant"),
+        "{run}"
+    );
+    // Narrowing is not reversible: moving back needs a new review.
+    e.save(&labelled).unwrap();
+    assert_eq!(state_of(&e), "invalid");
 }

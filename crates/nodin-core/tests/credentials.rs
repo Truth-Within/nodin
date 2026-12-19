@@ -104,4 +104,17 @@ async fn native_store_authenticated_http_and_redaction() {
     engine.delete_credential("disposable").await.unwrap();
     assert!(engine.credentials().unwrap().is_empty());
     result.unwrap();
+    // LF-14: credential changes are audited, never with the secret value.
+    let audit = engine.audit_events(None, 1000).unwrap();
+    for action in [
+        "credential.created",
+        "credential.replaced",
+        "credential.deleted",
+    ] {
+        assert!(
+            audit.iter().any(|a| a["action"] == action),
+            "missing {action}"
+        );
+    }
+    assert!(!audit.iter().any(|a| a.to_string().contains("replacement")));
 }
