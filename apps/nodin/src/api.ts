@@ -13,6 +13,17 @@ export type Run = {
   workflow_id: string;
   status: string;
   waitingNode?: string;
+  waitingScope?: string;
+  /** Present while the run is waiting_timer or waiting_event (ADR-010). */
+  wait?: {
+    id: string;
+    mode: "time" | "event";
+    node: string;
+    path?: string;
+    scope?: string;
+    dueAt?: number;
+    event?: string;
+  };
   created?: number;
   finished?: number;
   error?: string;
@@ -99,6 +110,25 @@ const commands: Record<string, [string, (p: Args) => Args]> = {
     }),
   ],
   approve: ["run_approve", (p) => ({ id: p.id })],
+  resume_wait: [
+    "run_resume_wait",
+    (p) => ({
+      id: p.id,
+      waitId: p.waitId,
+      payload: p.payload === undefined ? null : p.payload,
+      early: p.early === true,
+    }),
+  ],
+  /** Pure preview: evaluated in Rust with the engine's limits, no I/O. */
+  expr_eval: [
+    "expr_eval",
+    (p) => ({
+      expression: p.expression,
+      env: p.env ?? null,
+      language: p.language ?? 2,
+      strict: p.strict === true,
+    }),
+  ],
   grants: ["grants_list", (p) => ({ workflow: p.workflow ?? null })],
   file_grants: ["file_grants", () => ({})],
   http_grants: ["http_grants", () => ({})],

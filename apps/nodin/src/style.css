@@ -186,6 +186,41 @@ footer {
 .react-flow__edge.port-false .react-flow__edge-path {
   stroke: #f87171;
 }
+.port-label.port-error,
+.react-flow__edge.port-error .react-flow__edge-text {
+  fill: #fb923c;
+  color: #fb923c;
+}
+.react-flow__handle.port-error {
+  background: #fb923c;
+}
+.react-flow__edge.port-error .react-flow__edge-path {
+  stroke: #fb923c;
+  stroke-dasharray: 5 4;
+}
+.port-label.port-body,
+.port-label.port-done,
+.port-label.port-case,
+.react-flow__edge.port-body .react-flow__edge-text,
+.react-flow__edge.port-case .react-flow__edge-text {
+  fill: #93c5fd;
+  color: #93c5fd;
+}
+.react-flow__handle.port-body,
+.react-flow__handle.port-done,
+.react-flow__handle.port-case {
+  background: #93c5fd;
+}
+.react-flow__edge.port-body .react-flow__edge-path,
+.react-flow__edge.port-case .react-flow__edge-path {
+  stroke: #93c5fd;
+}
+.nodin-ports .port-label {
+  max-width: 64px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* Run status shown on the canvas for the run selected in the inspector. */
 .status-succeeded {
   border-color: #4ade80;
@@ -207,10 +242,12 @@ footer {
 .status-running .nodin-node-status {
   color: #60a5fa;
 }
-.status-waiting_approval {
+.status-waiting_approval,
+.status-waiting {
   border-color: #fbbf24;
 }
-.status-waiting_approval .nodin-node-status {
+.status-waiting_approval .nodin-node-status,
+.status-waiting .nodin-node-status {
   color: #fbbf24;
 }
 .status-skipped,
@@ -457,8 +494,13 @@ summary:focus-visible {
   border-left-color: #e06c75;
 }
 .run-item.status-waiting_approval,
+.run-item.status-waiting_timer,
+.run-item.status-waiting_event,
 .run-item.status-running,
 .badge.status-waiting_approval,
+.badge.status-waiting_timer,
+.badge.status-waiting_event,
+.badge.status-waiting,
 .badge.status-running {
   border-left-color: #f2c46d;
 }

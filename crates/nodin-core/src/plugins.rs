@@ -134,7 +134,7 @@ impl Engine {
         Ok(json!({"id":id,"removed":count>0}))
     }
     pub fn integrations(&self) -> Result<Vec<String>> {
-        let mut catalog: Vec<String> = types().iter().map(|s| s.to_string()).collect();
+        let mut catalog: Vec<String> = types();
         let db = self.db.lock().unwrap();
         let blocked = trust::blocked_plugins(&db)?;
         for id in plugins::catalog(&db)?.keys() {

@@ -172,6 +172,37 @@ async fn run_approve(
     let _active = ActiveRun::start(&guard);
     ok(engine.approve(&id).await)
 }
+/// Continue a run paused on a wait node. The local user owns the database,
+/// so the desktop resumes by wait id; external callers use the wait token.
+#[tauri::command]
+async fn run_resume_wait(
+    engine: tauri::State<'_, Engine>,
+    guard: tauri::State<'_, Guard>,
+    id: String,
+    wait_id: String,
+    payload: Option<Value>,
+    early: bool,
+) -> Res {
+    let _active = ActiveRun::start(&guard);
+    ok(engine.resume_wait(&id, &wait_id, payload, early).await)
+}
+/// Pure expression preview for the editor: evaluated in Rust with the engine's
+/// limits; it reads no files, network, clock or credentials.
+#[tauri::command]
+fn expr_eval(expression: String, env: Value, language: u64, strict: bool) -> Res {
+    let result = (|| {
+        if !(1..=nodin_core::expr::LATEST).contains(&language) {
+            anyhow::bail!("Unsupported expression language {language}")
+        }
+        if expression.len() > nodin_core::expr::MAX_SOURCE {
+            anyhow::bail!("Expression is too long")
+        }
+        let options = nodin_core::expr::Options::language(language, strict);
+        let value = nodin_core::expr::evaluate(&expression, &env, &options)?;
+        Ok(serde_json::json!({ "value": value }))
+    })();
+    ok(result)
+}
 #[tauri::command]
 fn grants_list(engine: tauri::State<'_, Engine>, workflow: Option<String>) -> Res {
     ok(engine.grants(workflow.as_deref()))
@@ -530,6 +561,8 @@ pub fn run() {
             run_cancel,
             run_resume,
             run_approve,
+            run_resume_wait,
+            expr_eval,
             grants_list,
             file_grants,
             http_grants,

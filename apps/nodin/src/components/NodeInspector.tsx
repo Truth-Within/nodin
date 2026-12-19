@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { FlowNode, Retry } from "../graph";
 import { NodeForm } from "./NodeForm";
+import { ExpressionPreview } from "./ControlForms";
 import { Hint, NumberField } from "./fields";
 import { JsonSchema } from "./SchemaForm";
 
@@ -9,6 +10,10 @@ type Props = {
   credentials: { id: string }[];
   onParametersChange: (parameters: unknown) => void;
   onRetryChange: (retry: Retry) => void;
+  onTimeoutChange?: (timeout: number | undefined) => void;
+  /** Expression language of the workflow being edited (1 or 2). */
+  language?: number;
+  workflows?: { id: string; name: string }[];
   notify: (message: string) => void;
   /** Parameter schemas from the node registry, keyed by type. */
   schemas?: Record<string, JsonSchema>;
@@ -53,7 +58,8 @@ export function NodeInspector(props: Props) {
           parameters={parameters}
           credentials={props.credentials}
           onChange={props.onParametersChange}
-          schema={props.schemas?.[node.data.kind.split("@")[0]]}
+          schema={props.schemas?.[node.data.kind.replace(/@1$/, "")]}
+          workflows={props.workflows}
         />
       </section>
       <details className="form" open={!!node.data.retry}>
@@ -89,6 +95,25 @@ export function NodeInspector(props: Props) {
           after each failed attempt. Retries can repeat external effects.
         </Hint>
       </details>
+      {props.onTimeoutChange && (
+        <details className="form" open={typeof node.data.timeout === "number"}>
+          <summary>Node timeout</summary>
+          <NumberField
+            label="Timeout seconds"
+            value={node.data.timeout}
+            min={0.01}
+            max={86400}
+            placeholder="Workflow deadline"
+            onChange={props.onTimeoutChange}
+          />
+          <Hint>
+            Each attempt of this node may take at most this long (0.01–86,400
+            s); empty uses only the workflow deadline. A timeout follows the{" "}
+            <strong>on error</strong> output when one is connected.
+          </Hint>
+        </details>
+      )}
+      <ExpressionPreview language={props.language ?? 1} />
       <details className="form">
         <summary>Advanced JSON</summary>
         <textarea

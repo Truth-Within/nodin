@@ -37,10 +37,60 @@ const branching = {
   ],
 };
 
-test("logic.if exposes true, false and always ports; others one output", () => {
-  assert.deepEqual(outputPorts("logic.if"), ["true", "false", "out"]);
-  assert.deepEqual(outputPorts("data.set"), ["out"]);
-  assert.deepEqual(outputPorts("plugin.example"), ["out"]);
+test("ports mirror the engine: conditions, loops, switch cases and error", () => {
+  assert.deepEqual(outputPorts("logic.if"), ["true", "false", "out", "error"]);
+  assert.deepEqual(outputPorts("logic.if@2"), [
+    "true",
+    "false",
+    "out",
+    "error",
+  ]);
+  assert.deepEqual(outputPorts("data.set"), ["out", "error"]);
+  assert.deepEqual(outputPorts("plugin.example"), ["out", "error"]);
+  assert.deepEqual(outputPorts("flow.loop"), ["body", "done", "error"]);
+  assert.deepEqual(
+    outputPorts("logic.switch", {
+      cases: [{ port: "a" }, { port: "b" }, { port: "a" }, {}],
+      fallback: "rest",
+    }),
+    ["out", "a", "b", "rest", "error"],
+  );
+  assert.deepEqual(outputPorts("logic.switch@1", {}), [
+    "out",
+    "default",
+    "error",
+  ]);
+});
+
+test("edges on new ports are labelled; timeouts round-trip", () => {
+  const w = {
+    schemaVersion: 1,
+    id: "d",
+    name: "D",
+    settings: { expressionLanguage: 2 },
+    nodes: [
+      { id: "l", type: "flow.loop", parameters: { items: [1] } },
+      { id: "b", type: "data.set", parameters: {}, timeout: 2.5 },
+      { id: "e", type: "data.identity", parameters: {} },
+    ],
+    connections: [
+      { from: "l", to: "b", port: "body" },
+      { from: "b", to: "e", port: "error" },
+    ],
+  };
+  const { nodes, edges } = toFlow(w);
+  assert.equal(edges[0].label, "each item");
+  assert.equal(edges[1].label, "on error");
+  assert.equal(edges[1].className, "port-error");
+  assert.equal(nodes[1].data.timeout, 2.5);
+  const saved = fromFlow(w, "d", "D", nodes, edges);
+  assert.equal(saved.nodes[1].timeout, 2.5);
+  assert.deepEqual(saved.settings, { expressionLanguage: 2 });
+  nodes[1].data.timeout = undefined;
+  assert.equal(
+    "timeout" in fromFlow(w, "d", "D", nodes, edges).nodes[1],
+    false,
+  );
 });
 
 test("loading maps engine ports onto source handles and labels", () => {

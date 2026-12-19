@@ -14,8 +14,18 @@ use std::{
 
 /// The built-in node types (version 1), in catalogue order. Kept for API
 /// compatibility; the registry ([`registry::descriptors`]) is authoritative.
-pub fn types() -> Vec<&'static str> {
-    registry::descriptors().map(|d| d.kind).collect()
+/// Node types offered for new nodes: version 1 under its bare name (as
+/// before versioning), later versions as `kind@version`.
+pub fn types() -> Vec<String> {
+    registry::descriptors()
+        .map(|d| {
+            if d.version == 1 {
+                d.kind.to_owned()
+            } else {
+                d.type_id()
+            }
+        })
+        .collect()
 }
 mod control;
 mod credentials;

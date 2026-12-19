@@ -6,7 +6,12 @@ async function until(test: () => boolean) {
     if (test()) return;
     await pause();
   }
-  throw new Error("UI condition timed out");
+  // Name the condition (and the last status line) so failures are actionable.
+  throw new Error(
+    `UI condition timed out: ${test.toString().slice(0, 160)} (status: ${
+      document.querySelector('[role="status"]')?.textContent ?? ""
+    })`,
+  );
 }
 const buttons = () => Array.from(document.querySelectorAll("button"));
 const buttonNamed = (text: string) => {
@@ -80,7 +85,10 @@ async function connectHandles(
 export async function runSmoke() {
   let pendingCredential: string | null = null;
   try {
-    await until(() => document.querySelectorAll("select option").length > 1);
+    // Wait for the workflow list itself (other selects also have options).
+    await until(
+      () => !!document.querySelector('select option[value="rust-hello"]'),
+    );
     const select = document.querySelector("select")!;
     const setter = Object.getOwnPropertyDescriptor(
       HTMLSelectElement.prototype,
@@ -586,10 +594,13 @@ export async function runSmoke() {
     const ports = Array.from(
       ifNode.querySelectorAll<HTMLElement>(".react-flow__handle.source"),
     ).map((h) => h.dataset.port);
-    if (ports.join(",") !== "true,false,out")
+    if (ports.join(",") !== "true,false,out,error")
       throw new Error("logic.if ports missing: " + ports.join(","));
-    if (yesNode.querySelectorAll(".react-flow__handle.source").length !== 1)
-      throw new Error("Plain nodes must expose one output");
+    const plainPorts = Array.from(
+      yesNode.querySelectorAll<HTMLElement>(".react-flow__handle.source"),
+    ).map((h) => h.dataset.port);
+    if (plainPorts.join(",") !== "out,error")
+      throw new Error("Plain nodes must expose out and error outputs");
     const configure = async (node: HTMLElement, parameters: unknown) => {
       clickElement(node);
       await until(
@@ -888,6 +899,248 @@ export async function runSmoke() {
     await until(
       () => !!runItem(live.id)?.classList.contains("status-succeeded"),
     );
+    // Milestone D: dynamic ports, control-flow forms, expression preview,
+    // node timeout, a control-flow run and resuming a durable wait.
+    buttonNamed("New").click();
+    await until(() => canvasNodes().length === 0);
+    if (labelled<HTMLSelectElement>("Expression language").value !== "2")
+      throw new Error("New workflows must default to expression language 2");
+    setField(field<HTMLInputElement>("Workflow name"), "D forms smoke");
+    for (const kind of ["logic.if@2", "logic.switch", "flow.loop", "data.set"])
+      Array.from(document.querySelectorAll<HTMLButtonElement>("button.library"))
+        .find((b) => b.textContent === kind)!
+        .click();
+    await until(() => canvasNodes().length === 4);
+    const portsOf = (n: HTMLElement) =>
+      Array.from(n.querySelectorAll<HTMLElement>(".react-flow__handle.source"))
+        .map((h) => h.dataset.port)
+        .join(",");
+    const [cond, sw, lp, leaf] = canvasNodes();
+    if (portsOf(sw) !== "out,first,default,error")
+      throw new Error("Switch ports: " + portsOf(sw));
+    if (portsOf(lp) !== "body,done,error")
+      throw new Error("Loop ports: " + portsOf(lp));
+    const ready = (label: string) => () => {
+      try {
+        return !!labelled(label);
+      } catch {
+        return false;
+      }
+    };
+    // Condition builder (logic.if@2): one condition, operator and JSON value.
+    clickElement(cond);
+    await until(ready("Operator"));
+    setField(labelled<HTMLInputElement>("Value"), "{{input.n}}");
+    setField(labelled<HTMLSelectElement>("Operator"), "gt");
+    setField(field<HTMLSelectElement>("Compared with format"), "json");
+    await pause();
+    setField(labelled<HTMLTextAreaElement>("Compared with"), "5");
+    // Switch form: renaming a case renames its output on the canvas.
+    clickElement(sw);
+    await until(ready("Output name"));
+    setField(labelled<HTMLInputElement>("Output name"), "big");
+    await until(() => portsOf(canvasNodes()[1]) === "out,big,default,error");
+    await connectHandles(canvasNodes()[1], "big", leaf);
+    await connectHandles(cond, "error", lp);
+    const dLabels = Array.from(
+      document.querySelectorAll(".react-flow__edge-text"),
+    ).map((t) => t.textContent);
+    if (!dLabels.includes("big") || !dLabels.includes("on error"))
+      throw new Error("Case/error edge labels missing: " + dLabels.join(","));
+    // Loop form and node timeout.
+    clickElement(lp);
+    await until(ready("Iteration limit"));
+    setField(labelled<HTMLInputElement>("Iteration limit"), "50");
+    clickElement(leaf);
+    await until(ready("Timeout seconds"));
+    setField(labelled<HTMLInputElement>("Timeout seconds"), "5");
+    // Expression preview is evaluated by the engine, and is pure.
+    const result = () =>
+      document.querySelector('[data-testid="expression-result"]');
+    setField(
+      labelled<HTMLInputElement>("Expression (without {{ }})"),
+      'upper(input.name) + "!"',
+    );
+    setField(
+      labelled<HTMLTextAreaElement>(
+        "Sample data (JSON with input, nodes, vars)",
+      ),
+      '{"input": {"name": "ada"}}',
+    );
+    buttonNamed("Evaluate").click();
+    await until(() => result()?.textContent?.trim() === '"ADA!"');
+    setField(
+      labelled<HTMLInputElement>("Expression (without {{ }})"),
+      'readFile("/etc/passwd")',
+    );
+    buttonNamed("Evaluate").click();
+    await until(
+      () =>
+        result()?.getAttribute("role") === "alert" &&
+        !!result()?.textContent?.includes("unknown function"),
+    );
+    buttonNamed("Save").click();
+    await until(() => statusText().startsWith("Saved version"));
+    const dSaved = await rpc<any>("list", {}).then((ws: any[]) =>
+      rpc<any>("get", { id: ws.find((w) => w.name === "D forms smoke").id }),
+    );
+    const dNode = (kind: string) =>
+      dSaved.nodes.find((n: any) => n.type === kind);
+    const condition = dNode("logic.if@2")?.parameters?.conditions?.[0];
+    if (
+      dSaved.settings?.expressionLanguage !== 2 ||
+      condition?.left !== "{{input.n}}" ||
+      condition?.operator !== "gt" ||
+      condition?.right !== 5 ||
+      dNode("logic.switch")?.parameters?.cases?.[0]?.port !== "big" ||
+      dNode("flow.loop")?.parameters?.maxIterations !== 50 ||
+      dNode("data.set")?.timeout !== 5 ||
+      !dSaved.connections.some((c: any) => c.port === "big") ||
+      !dSaved.connections.some((c: any) => c.port === "error")
+    )
+      throw new Error("D forms were not saved: " + JSON.stringify(dSaved));
+    // A control-flow workflow runs from the editor: loop, switch, merge,
+    // variable, error port and a sub-workflow.
+    await rpc("save", {
+      schemaVersion: 1,
+      id: "smoke-d-child",
+      name: "D child",
+      settings: { expressionLanguage: 2 },
+      nodes: [
+        {
+          id: "double",
+          type: "data.set",
+          parameters: { value: "{{ input * 2 }}" },
+        },
+      ],
+      connections: [],
+    });
+    await rpc("save", {
+      schemaVersion: 1,
+      id: "smoke-d-flow",
+      name: "D flow",
+      settings: { expressionLanguage: 2 },
+      nodes: [
+        { id: "each", type: "flow.loop", parameters: { items: [1, 2, 3] } },
+        {
+          id: "call",
+          type: "flow.subworkflow",
+          parameters: { workflow: "smoke-d-child" },
+        },
+        {
+          id: "kind",
+          type: "logic.switch",
+          parameters: {
+            value: "{{ sum(input) }}",
+            cases: [
+              {
+                port: "big",
+                condition: {
+                  left: "{{ sum(input) }}",
+                  operator: "gt",
+                  right: 10,
+                },
+              },
+            ],
+          },
+        },
+        {
+          id: "big",
+          type: "data.setVariable",
+          parameters: { name: "label", value: '{{ "big " + sum(input) }}' },
+        },
+        {
+          id: "boom",
+          type: "flow.fail",
+          parameters: { message: "handled", retryable: false },
+        },
+        {
+          id: "rescued",
+          type: "data.set",
+          parameters: { value: "{{ input.error }}" },
+        },
+        { id: "join", type: "flow.merge", parameters: { mode: "waitAll" } },
+      ],
+      connections: [
+        { from: "each", to: "call", port: "body" },
+        { from: "each", to: "kind", port: "done" },
+        { from: "kind", to: "big", port: "big" },
+        { from: "kind", to: "boom", port: "out" },
+        { from: "boom", to: "rescued", port: "error" },
+        { from: "big", to: "join", port: "out" },
+        { from: "rescued", to: "join", port: "out" },
+      ],
+    });
+    buttonNamed("Refresh").click();
+    await until(() =>
+      Array.from(select.options).some((o) => o.value === "smoke-d-flow"),
+    );
+    setField(select, "smoke-d-flow");
+    await until(() => canvasNodes().length === 7);
+    buttonNamed("Run workflow").click();
+    await until(() => statusText() === "Execution succeeded");
+    const dRun = (await rpc<any[]>("runs", {})).find(
+      (r) => r.workflow_id === "smoke-d-flow",
+    );
+    if (
+      JSON.stringify(dRun?.nodes?.join?.output) !==
+        JSON.stringify({ big: "big 12", rescued: "handled" }) ||
+      dRun?.nodes?.boom?.handled !== true ||
+      JSON.stringify(dRun?.nodes?.each?.output) !== "[2,4,6]"
+    )
+      throw new Error("D control-flow run: " + JSON.stringify(dRun?.nodes));
+    // A durable event wait is resumed from the execution inspector.
+    await rpc("save", {
+      schemaVersion: 1,
+      id: "smoke-d-wait",
+      name: "D wait",
+      settings: { expressionLanguage: 2 },
+      nodes: [
+        {
+          id: "hold",
+          type: "flow.wait",
+          parameters: { mode: "event", event: "smoke.go" },
+        },
+        {
+          id: "after",
+          type: "data.set",
+          parameters: { value: '{{ "got " + input.ok }}' },
+        },
+      ],
+      connections: [{ from: "hold", to: "after", port: "out" }],
+    });
+    const dWait = await rpc<any>("run", { id: "smoke-d-wait", input: null });
+    if (dWait.status !== "waiting_event")
+      throw new Error("Wait did not pause: " + dWait.status);
+    buttonNamed("Refresh").click();
+    await until(() => !!runItem(dWait.id));
+    runItem(dWait.id)!.click();
+    await until(
+      () =>
+        !!detailFor(dWait.id)
+          ?.querySelector('[data-testid="wait-summary"]')
+          ?.textContent?.includes("smoke.go"),
+    );
+    buttonNamed("Resume wait").click();
+    await until(
+      () => !!document.querySelector('[aria-label="Resume waiting execution"]'),
+    );
+    setField(field<HTMLTextAreaElement>("Wait payload JSON"), '{"ok": "yes"}');
+    document
+      .querySelector<HTMLButtonElement>(
+        '[aria-label="Resume waiting execution"] button.primary',
+      )!
+      .click();
+    await until(
+      () => !!detailFor(dWait.id)?.querySelector("h3 .status-succeeded"),
+    );
+    const resumedWait = await rpc<any>("run_get", { id: dWait.id });
+    if (
+      resumedWait.nodes?.after?.output !== "got yes" ||
+      resumedWait.waits?.length !== 1 ||
+      JSON.stringify(resumedWait).includes("waitToken")
+    )
+      throw new Error("Wait resume: " + JSON.stringify(resumedWait));
     // Deleting connected canvas nodes asks first; Cancel keeps them.
     buttonNamed("New").click();
     await until(() => canvasNodes().length === 0);
@@ -971,6 +1224,11 @@ export async function runSmoke() {
           "plugins show their trust label; removing a plugin needs native confirmation and declining keeps it",
           "the editor reads the node registry catalogue with capability declarations",
           "a plugin node gets a parameter form generated from its registry schema",
+          "new workflows default to expression language 2; every node shows an error output, a switch one output per case (renaming a case renames its output) and a loop each-item/done outputs",
+          "the condition builder, switch, loop and node timeout forms persist their parameters and case/error connections",
+          "the expression preview evaluates in the Rust engine and refuses functions outside the pure library",
+          "a loop, sub-workflow, switch, variable, handled error port and merge run from the editor",
+          "a durable event wait is resumed with a payload from the execution inspector; the stored record never holds the wait token",
         ],
       },
     });

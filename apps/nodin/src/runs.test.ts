@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   formatDuration,
   runActions,
+  waitIsEarly,
+  waitSummary,
   runNodeRows,
   runNodeStatuses,
 } from "./runs.ts";
@@ -31,16 +33,19 @@ test("actions follow run status", () => {
     resume: false,
     cancel: true,
     approve: true,
+    resumeWait: false,
   });
   assert.deepEqual(runActions("failed"), {
     resume: true,
     cancel: false,
     approve: false,
+    resumeWait: false,
   });
   assert.deepEqual(runActions("succeeded"), {
     resume: false,
     cancel: false,
     approve: false,
+    resumeWait: false,
   });
 });
 
@@ -77,4 +82,49 @@ test("duration formatting", () => {
   assert.equal(formatDuration(run), "1.5 s");
   assert.equal(formatDuration({ ...run, finished: undefined }), "");
   assert.equal(formatDuration({ ...run, finished: 100.25 }), "250 ms");
+});
+
+test("waiting runs offer resume-wait and cancel, and say what they wait for", () => {
+  assert.deepEqual(runActions("waiting_timer"), {
+    resume: false,
+    cancel: true,
+    approve: false,
+    resumeWait: true,
+  });
+  assert.equal(runActions("waiting_event").resumeWait, true);
+  const timer: Run = {
+    id: "r2",
+    workflow_id: "wf",
+    status: "waiting_timer",
+    wait: {
+      id: "w1",
+      mode: "time",
+      node: "pause",
+      path: "/nodes/pause",
+      dueAt: 200,
+    },
+    nodes: { pause: { status: "waiting" } },
+  };
+  assert.equal(waitIsEarly(timer, 100), true);
+  assert.equal(waitIsEarly(timer, 300), false);
+  assert.ok(waitSummary(timer, 100).startsWith("timer at pause, due "));
+  assert.ok(waitSummary(timer, 300).includes("due since"));
+  assert.equal(runNodeStatuses(timer, "wf").pause, "waiting");
+  const nested: Run = {
+    ...timer,
+    status: "waiting_event",
+    wait: {
+      id: "w2",
+      mode: "event",
+      node: "hold",
+      event: "go",
+      path: "/nodes/call/child/nodes/hold",
+    },
+    nodes: { call: { status: "running" } },
+  };
+  assert.equal(waitSummary(nested), 'event "go" at hold');
+  assert.equal(waitIsEarly(nested), false);
+  // A wait inside a sub-workflow shows on the calling node.
+  assert.equal(runNodeStatuses(nested, "wf").call, "waiting");
+  assert.equal(waitSummary({ ...timer, status: "succeeded" }), "");
 });

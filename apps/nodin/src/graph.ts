@@ -13,21 +13,61 @@ export type NodeData = {
   /** Original engine definition; unknown fields are preserved on save. */
   definition?: Record<string, unknown>;
   retry?: Retry;
+  /** Per-node time limit in seconds (engine range 0.01–86,400). */
+  timeout?: number;
   /** Status of this node in the run selected in the execution inspector. */
   runStatus?: string;
 };
 export type FlowNode = Node<NodeData>;
 
-/** Output ports the canvas offers. The engine accepts `true`/`false` only from
- * `logic.if`; `out` from `logic.if` always passes its result downstream. */
-export function outputPorts(kind: string): string[] {
-  return kind === "logic.if" ? ["true", "false", "out"] : ["out"];
+/** Settings a new workflow starts with: expression language 2 (ADR-007).
+ * Existing workflows keep whatever they were saved with (default 1). */
+export const NEW_WORKFLOW_SETTINGS = { expressionLanguage: 2 };
+
+const baseKind = (kind: string) => kind.split("@")[0];
+
+/** Output ports of a node, mirroring the engine's `registry::node_ports`:
+ * conditions offer true/false/out, a switch one output per case plus its
+ * fallback, a loop body/done, and every node an `error` output. The engine
+ * re-checks every connection on save. */
+export function outputPorts(kind: string, parameters?: unknown): string[] {
+  const base = baseKind(kind);
+  let ports: string[];
+  if (base === "logic.if") ports = ["true", "false", "out"];
+  else if (base === "flow.loop") ports = ["body", "done"];
+  else if (base === "logic.switch") {
+    const p = (parameters ?? {}) as { cases?: unknown; fallback?: unknown };
+    const cases = Array.isArray(p.cases) ? p.cases : [];
+    ports = ["out"];
+    for (const c of cases) {
+      const port = (c as { port?: unknown } | null)?.port;
+      if (typeof port === "string" && port && !ports.includes(port))
+        ports.push(port);
+    }
+    const fallback =
+      typeof p.fallback === "string" && p.fallback ? p.fallback : "default";
+    if (!ports.includes(fallback)) ports.push(fallback);
+  } else ports = ["out"];
+  return [...ports, "error"];
 }
 
+const PORT_LABELS: Record<string, string> = {
+  true: "true",
+  false: "false",
+  out: "always",
+  body: "each item",
+  done: "done",
+  error: "on error",
+};
+
+/** Text shown next to an output handle. */
+export function portText(port: string): string {
+  return PORT_LABELS[port] ?? port;
+}
+
+/** Label drawn on an edge (`out` edges stay unlabelled). */
 export function portLabel(port: string): string | undefined {
-  if (port === "true") return "true";
-  if (port === "false") return "false";
-  return undefined;
+  return port === "out" ? undefined : portText(port);
 }
 
 export function edgeFor(
@@ -42,7 +82,12 @@ export function edgeFor(
     target: to,
     sourceHandle: port,
     label: portLabel(port),
-    className: port === "out" ? undefined : `port-${port}`,
+    className:
+      port === "out"
+        ? undefined
+        : PORT_LABELS[port]
+          ? `port-${port}`
+          : "port-case",
     data: { port },
   };
 }
@@ -59,6 +104,19 @@ export function edgeFromConnection(connection: Connection): Edge {
 const DEFAULT_PARAMETERS: Record<string, unknown> = {
   "data.set": { value: "Hello from nodin" },
   "flow.delay": { seconds: 1 },
+  "logic.if@2": {
+    combinator: "and",
+    conditions: [{ left: "{{input.value}}", operator: "equals", right: true }],
+  },
+  "logic.switch": {
+    value: "{{input.kind}}",
+    cases: [{ port: "first", equals: "first" }],
+    fallback: "default",
+  },
+  "flow.loop": { items: "{{input.items}}" },
+  "flow.merge": { mode: "append" },
+  "flow.wait": { mode: "time", seconds: 60 },
+  "data.setVariable": { name: "value", value: "{{input}}" },
 };
 
 export function newNode(
@@ -97,6 +155,7 @@ export function toFlow(workflow: Workflow): {
         parameters: n.parameters,
         definition: n,
         retry: retryOf(n),
+        timeout: typeof n.timeout === "number" ? n.timeout : undefined,
       },
     })),
     edges: workflow.connections.map((e, i) =>
@@ -127,6 +186,8 @@ export function fromFlow(
         position: n.position,
       };
       if (data.retry) node.retry = data.retry;
+      if (typeof data.timeout === "number") node.timeout = data.timeout;
+      else delete node.timeout;
       return node;
     }),
     connections: edges.map((e) => ({

@@ -40,6 +40,7 @@ import {
   FlowNode,
   fromFlow,
   newNode,
+  NEW_WORKFLOW_SETTINGS,
   Retry,
   toFlow,
 } from "./graph";
@@ -85,8 +86,18 @@ export function App() {
     setRuns(await rpc("runs"));
     setLibrary(await rpc("integrations"));
     const catalog =
-      await rpc<{ type: string; parameters: JsonSchema }[]>("node_catalog");
-    setSchemas(Object.fromEntries(catalog.map((d) => [d.type, d.parameters])));
+      await rpc<
+        { type: string; id: string; version: number; parameters: JsonSchema }[]
+      >("node_catalog");
+    // Version 1 under its bare name (as in the library), later versions by id.
+    setSchemas(
+      Object.fromEntries(
+        catalog.map((d) => [
+          d.version === 1 || !d.id ? d.type : d.id,
+          d.parameters,
+        ]),
+      ),
+    );
     setPlugins(await rpc("plugins"));
     setFileGrants(await rpc("file_grants"));
     setHttpGrants(await rpc("http_grants"));
@@ -102,14 +113,15 @@ export function App() {
   );
   function resetEditor(message: string) {
     const wid = "wf_" + crypto.randomUUID();
-    setDefinitionBase({});
+    const base = { settings: { ...NEW_WORKFLOW_SETTINGS } };
+    setDefinitionBase(base);
     setId(wid);
     setName("Untitled workflow");
     setNodes([]);
     setEdges([]);
     setSelected(null);
     setValidationError(null);
-    setBaseline(fingerprint(fromFlow({}, wid, "Untitled workflow", [], [])));
+    setBaseline(fingerprint(fromFlow(base, wid, "Untitled workflow", [], [])));
     setMessage(message);
   }
   function newWorkflow() {
@@ -377,6 +389,15 @@ export function App() {
                     onRetryChange={(retry: Retry) =>
                       updateSelected((d) => ({ ...d, retry }))
                     }
+                    onTimeoutChange={(timeout) =>
+                      updateSelected((d) => ({ ...d, timeout }))
+                    }
+                    language={
+                      typeof settings.expressionLanguage === "number"
+                        ? settings.expressionLanguage
+                        : 1
+                    }
+                    workflows={workflows.filter((w) => w.id !== id)}
                     notify={setMessage}
                   />
                 </>
