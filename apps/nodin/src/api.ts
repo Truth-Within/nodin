@@ -60,10 +60,76 @@ export type CredentialGrant = {
   credential: string;
   state: GrantState;
 };
-export type PluginSummary = { id: string; name: string; version: string };
+export type PluginTrust = "local-unsigned" | "signed" | "revoked" | "untrusted";
+export type PluginSummary = {
+  id: string;
+  name: string;
+  version: string;
+  trust?: PluginTrust;
+};
+export const trustLabel = (trust?: PluginTrust) =>
+  trust === "signed"
+    ? "Signed by a trusted publisher"
+    : trust === "revoked"
+      ? "Revoked: cannot run"
+      : trust === "untrusted"
+        ? "Publisher no longer trusted: cannot run"
+        : "Local unsigned, data only";
 
-export const rpc = <T>(method: string, payload: unknown = {}): Promise<T> =>
-  invoke("engine_call", { method, payload });
+type Args = Record<string, unknown>;
+/**
+ * Scoped IPC (ADR-006): each engine operation is its own Rust command with
+ * typed arguments. There is no generic bridge; granting access and deleting
+ * data use the native-confirmation commands in `confirmed`.
+ */
+const commands: Record<string, [string, (p: Args) => Args]> = {
+  list: ["workflows_list", () => ({})],
+  get: ["workflow_get", (p) => ({ id: p.id })],
+  save: ["workflow_save", (p) => ({ workflow: p })],
+  validate: ["workflow_validate", (p) => ({ workflow: p })],
+  run: ["workflow_run", (p) => ({ id: p.id, input: p.input ?? null })],
+  runs: ["runs_list", () => ({})],
+  run_get: ["run_get", (p) => ({ id: p.id })],
+  cancel: ["run_cancel", (p) => ({ id: p.id })],
+  resume: [
+    "run_resume",
+    (p) => ({
+      id: p.id,
+      acknowledgeSideEffects: p.acknowledgeSideEffects === true,
+    }),
+  ],
+  approve: ["run_approve", (p) => ({ id: p.id })],
+  grants: ["grants_list", (p) => ({ workflow: p.workflow ?? null })],
+  file_grants: ["file_grants", () => ({})],
+  http_grants: ["http_grants", () => ({})],
+  revoke_grant: ["grant_revoke", (p) => ({ id: p.id })],
+  audit: [
+    "audit_events",
+    (p) => ({ workflow: p.workflow ?? null, limit: p.limit ?? null }),
+  ],
+  credentials: ["credentials_list", () => ({})],
+  credential_grants: ["credential_grants", () => ({})],
+  credential_set: [
+    "credential_set",
+    (p) => ({ id: p.id, secret: p.secret, replace: p.replace === true }),
+  ],
+  credential_revoke: [
+    "credential_revoke",
+    (p) => ({ workflow: p.workflow, credential: p.credential }),
+  ],
+  integrations: ["node_types", () => ({})],
+  node_catalog: ["node_catalog", () => ({})],
+  plugins: ["plugins_list", () => ({})],
+  plugin_install: [
+    "plugin_install",
+    (p) => ({ manifest: p.manifest, replace: p.replace === true }),
+  ],
+};
+export const rpc = <T>(method: string, payload: unknown = {}): Promise<T> => {
+  const entry = commands[method];
+  if (!entry) return Promise.reject(new Error("Unknown engine operation"));
+  return invoke<T>(entry[0], entry[1]((payload ?? {}) as Args));
+};
 
 /**
  * Security-sensitive actions. Each opens a native confirmation owned by Rust
@@ -89,6 +155,8 @@ export const confirmed = {
     invoke<Confirmed<T>>("delete_workflow", { workflow }),
   deleteCredential: (id: string) =>
     invoke<Confirmed<unknown>>("delete_credential", { id }),
+  removePlugin: (id: string) =>
+    invoke<Confirmed<unknown>>("plugin_remove", { id }),
 };
 /** Tell the native close guard whether the editor holds unsaved changes. */
 export const reportUnsaved = (dirty: boolean, name: string) =>

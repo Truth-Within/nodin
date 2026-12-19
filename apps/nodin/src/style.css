@@ -591,3 +591,13 @@ summary:focus-visible {
   background: rgba(210, 153, 34, 0.25);
   font-weight: 600;
 }
+
+.trust {
+  font-size: 0.8em;
+  opacity: 0.8;
+}
+.trust[data-trust="revoked"],
+.trust[data-trust="untrusted"] {
+  color: #b42318;
+  opacity: 1;
+}

@@ -1,5 +1,12 @@
 import { useState } from "react";
-import { rpc, PluginSummary, WorkflowSummary } from "../api";
+import {
+  rpc,
+  confirmed,
+  isCancelled,
+  trustLabel,
+  PluginSummary,
+  WorkflowSummary,
+} from "../api";
 
 type Props = {
   workflowId: string;
@@ -93,12 +100,19 @@ export function Sidebar(props: Props) {
         {props.plugins.map((p) => (
           <div key={p.id}>
             <p>
-              {p.name} ({p.version})
+              {p.name} ({p.version}){" "}
+              <span className="trust" data-trust={p.trust}>
+                {trustLabel(p.trust)}
+              </span>
             </p>
             <button
               onClick={async () => {
                 try {
-                  await rpc("plugin_remove", { id: p.id });
+                  const result = await confirmed.removePlugin(p.id);
+                  if (isCancelled(result)) {
+                    props.notify("Integration kept");
+                    return;
+                  }
                   await props.refresh();
                   props.notify(
                     "Integration removed; dependent workflows cannot start until reinstalled",
