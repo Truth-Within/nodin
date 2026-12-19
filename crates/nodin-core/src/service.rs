@@ -268,6 +268,7 @@ impl Engine {
             });
         }
         let mut last_recovery = 0.0;
+        let mut last_sweep = 0.0;
         let result = loop {
             if interrupted.load(Ordering::SeqCst) || self.stopping()? {
                 break Ok(());
@@ -278,6 +279,12 @@ impl Engine {
                     eprintln!("Orphan recovery failed: {e}");
                 }
                 last_recovery = now();
+            }
+            if now() - last_sweep >= 3600.0 {
+                if let Err(e) = self.retention_sweep() {
+                    eprintln!("Retention sweep failed: {e}");
+                }
+                last_sweep = now();
             }
             if let Err(e) = self.fire_due_wakeups() {
                 eprintln!("Wakeup processing failed: {e}");

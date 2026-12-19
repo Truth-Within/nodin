@@ -422,16 +422,18 @@ impl Engine {
     /// Find jobs whose lease expired and whose run is not locked by a live
     /// process, and recover them (ADR-004 crash recovery).
     pub fn recover_orphans(&self) -> Result<Vec<Value>> {
-        let expired: Vec<(String, String, String)> = {
+        let expired: Vec<(String, String, String, String)> = {
             let db = self.db.lock().unwrap();
             let mut s = db.prepare(
-                "SELECT id, run_id, kind FROM jobs WHERE state='claimed' AND lease_expires_at<?",
+                "SELECT id, run_id, kind, payload FROM jobs WHERE state='claimed' AND lease_expires_at<?",
             )?;
-            let rows = s.query_map([now()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            let rows = s.query_map([now()], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?;
             rows.collect::<rusqlite::Result<_>>()?
         };
         let mut recovered = vec![];
-        for (job, run, kind) in expired {
+        for (job, run, kind, payload) in expired {
             let Ok(_lock) = self.lock_run(&run) else {
                 continue; // Still executing in a live process.
             };
@@ -447,11 +449,24 @@ impl Engine {
             }
             let mut r = self.load_run(&tx, &run)?;
             let status = r["status"].as_str().unwrap_or_default().to_owned();
+            // The job never got past its precondition (the run is still
+            // queued, or still waiting on the wait this job resumes): requeue
+            // the same work. Otherwise decide from the run's state.
+            let untouched = match kind.as_str() {
+                "start" => status == "queued",
+                "resume_wait" => {
+                    executor::WAIT_STATUSES.contains(&status.as_str())
+                        && serde_json::from_str::<Value>(&payload)
+                            .ok()
+                            .is_some_and(|p| p["waitId"] == r["wait"]["id"])
+                }
+                _ => false,
+            };
             let decision = match status.as_str() {
-                "queued" => {
+                _ if untouched => {
                     tx.execute(
-                        "INSERT INTO jobs(id,run_id,kind,payload,state,available_at,created) VALUES(?,?,?,?, 'queued',?,?)",
-                        params![uuid::Uuid::new_v4().to_string(), run, kind, "{}", now(), now()],
+                        "INSERT INTO jobs(id,run_id,kind,payload,state,available_at,created) VALUES(?,?,?,?,'queued',?,?)",
+                        params![uuid::Uuid::new_v4().to_string(), run, kind, payload, now(), now()],
                     )?;
                     "requeued"
                 }
