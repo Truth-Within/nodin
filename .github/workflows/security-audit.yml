@@ -1,0 +1,42 @@
+name: Rust dependency security audit
+# Scans Cargo.lock against the RustSec advisory database with cargo-audit.
+# Configuration: .cargo/audit.toml. Policy: docs/development/security-audit.md.
+on:
+  push:
+    branches: [main, 'feature/**', 'fix/**']
+  pull_request:
+  schedule:
+    # Weekly, so advisories published after the last push are still caught on main.
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: security-audit-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  cargo-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CARGO_AUDIT_VERSION: 0.23.0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install cargo-audit ${{ env.CARGO_AUDIT_VERSION }}
+        run: cargo install cargo-audit --locked --version "$CARGO_AUDIT_VERSION"
+      # Fails on any vulnerability through cargo-audit's own exit status.
+      # Unmaintained, unsound and yanked findings are printed as warnings and do not fail.
+      - name: Audit Cargo.lock
+        shell: bash
+        run: |
+          set +e
+          cargo audit --file Cargo.lock 2>&1 | tee cargo-audit.txt
+          status=${PIPESTATUS[0]}
+          {
+            echo "## cargo audit (exit status $status)"
+            echo '```'
+            grep -vE '^\s+(Fetching|Loaded|Updating|Scanning)' cargo-audit.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

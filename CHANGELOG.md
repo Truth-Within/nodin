@@ -7,6 +7,7 @@ All versions are development previews. Nothing here is a stable or signed releas
 ### Security
 - Upgraded Vite to 8.4.4 (GHSA-p4f5-76q4-ffq7, dev-server remote code execution in 8.3.0–8.3.6). `npm audit` reports no vulnerabilities.
 - Patched Rust advisories: serde_json 1.0.157 (RUSTSEC-2026-0649/0650/0659), url 2.5.9 (RUSTSEC-2026-0592), cookie 0.18.4 (RUSTSEC-2026-0594) and rusqlite 0.41.1 bundling SQLite 3.54.1 (RUSTSEC-2026-0459). `cargo audit` reports no vulnerabilities.
+- Added the `cargo audit` CI workflow (`security-audit.yml`, pushes, pull requests and weekly). It fails on RustSec vulnerabilities and keeps informational warnings visible. Policy: `docs/development/security-audit.md`.
 
 ### Added
 - Reviewed recovery of failed, timed-out and interrupted executions (`n3n runs resume ID --acknowledge-side-effects`, desktop review panel), per-run OS file locks and bounded recovery audit history. (PR #8)

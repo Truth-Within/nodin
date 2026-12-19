@@ -1,0 +1,19 @@
+# cargo-audit configuration for nodin. Documented in docs/development/security-audit.md.
+# CI fails on any RustSec vulnerability through cargo-audit's exit status.
+
+[advisories]
+# Never add an advisory here just to make CI pass. An exception needs a reviewed
+# entry with justification in docs/development/security-audit.md.
+ignore = []
+# Kept visible as warnings; they do not change the exit status.
+informational_warnings = ["unmaintained", "unsound", "notice"]
+
+[output]
+# Empty: warnings are reported but not promoted to failures. Vulnerabilities always fail.
+deny = []
+quiet = false
+
+[yanked]
+# Report yanked crate versions (as warnings).
+enabled = true
+update_index = true
