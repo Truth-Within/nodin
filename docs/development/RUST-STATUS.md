@@ -30,7 +30,7 @@ The Python/Electron results are historical. Do not combine their test count, int
 | Supply-chain controls | Implemented, CI not yet run | cargo-deny (sources, licences, wildcards), pin check and per-target CycloneDX SBOMs (docs/development/supply-chain.md); verified locally; hosted runs blocked by GitHub billing on 2026-12-19 |
 | Dependency security audit | Implemented and tested | `npm audit` (all platform jobs) and `cargo audit` (`security-audit.yml`, also weekly) run in CI; 0 vulnerabilities; 6 informational RustSec warnings listed below and in security-audit.md |
 
-Current known limits: no durable distributed job queue, no automatic crash replay, no portable encrypted secret fallback, no subworkflows. Scheduled runs execute sequentially in the background service. Concurrent manual runs through different clients are not centrally rate-limited. Editor retry, timeout and conditional-port controls are exposed (Milestone B); advanced debugging (breakpoints, step execution), undo/redo and a window-close unsaved-change prompt are not. Workflow/node extension metadata and editor settings/retry policies are preserved; unknown fields do not imply implemented behavior. Do not import production workflows without reviewing the exported result.
+Current known limits: no durable distributed job queue, no automatic crash replay, no portable encrypted secret fallback. Sub-workflows, loops, switch, merge, error outputs and durable waits exist since Milestone D; waits resume explicitly until the H1 timer service. Scheduled runs execute sequentially in the background service. Concurrent manual runs through different clients are not centrally rate-limited. Editor retry, timeout and conditional-port controls are exposed (Milestone B); advanced debugging (breakpoints, step execution), undo/redo and a window-close unsaved-change prompt are not. Workflow/node extension metadata and editor settings/retry policies are preserved; unknown fields do not imply implemented behavior. Do not import production workflows without reviewing the exported result.
 
 Platform scope: Linux Fedora is the available local environment. Ubuntu, Windows and macOS require actual hosted build/test evidence before verified support claims. Installer generation is not equivalent to installation and launch testing.
 
@@ -81,3 +81,24 @@ Not in scope:
 - executable plugins (Milestone I);
 - a hosted registry;
 - SDK publication, which waits on ADR-022, the owner's licensing decision.
+
+## Milestone D: control flow, expressions and waits — 2026-12-19
+
+Branch `feature/d-expressions` (depends on PR #12).
+
+- **Expression language 2** (ADR-007, docs/workflow-engine/expressions.md):
+  - pure and bounded; opt-in per workflow, and the default for new desktop workflows;
+  - language 1 unchanged;
+  - runs pin the language.
+- **Control flow** (docs/workflow-engine/control-flow.md):
+  - conditions with operators and groups, switch, merge, bounded loops (resume mid-loop), version-pinned sub-workflows (own grants), variables;
+  - an error output on every node, permanent and retryable classification, node timeouts, a workflow error handler.
+- **Durable waits** (ADR-010) persist and survive restarts. They resume by wait id or by a hashed single-use token; there is no automatic timing before H1.
+
+Follow-ups recorded for later milestones:
+- strict expressions become the default for new workflows in the next minor release (ADR-007 migration);
+- constant-cost checkpoints, so large loops stop rewriting the whole record (LF-3, H1);
+- the timer service for due waits (H1);
+- event sources for event waits (E).
+
+Local validation: evidence/milestone-d-validation.txt. Hosted CI is blocked by GitHub billing.

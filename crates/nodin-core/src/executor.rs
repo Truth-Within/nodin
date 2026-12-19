@@ -1,0 +1,996 @@
+//! Graph execution (Milestone D).
+//!
+//! A run executes **frames**. The top-level frame is the workflow itself; a
+//! loop iteration is a frame over the loop's body nodes; a sub-workflow is a
+//! frame over the child workflow. Every frame keeps its node records inside the
+//! one run record, at a JSON pointer:
+//!
+//! | Frame | Node records at |
+//! |---|---|
+//! | workflow | `/nodes` |
+//! | loop iteration | `<loop node>/frame/nodes` |
+//! | sub-workflow | `<sub-workflow node>/child/nodes` |
+//!
+//! Each node finishes by writing its record and checkpointing the run, so a
+//! crash, an approval or a wait can stop anywhere and the next execution
+//! continues where it stopped: finished nodes, finished loop iterations and
+//! finished sub-workflow nodes are never run again.
+//!
+//! Routing: a node's output goes to its `out` port. Routing nodes
+//! (`logic.if@2`, `logic.switch`) also send their input to exactly one named
+//! port. `logic.if@1` keeps its original true/false behaviour. A node that
+//! fails with an outgoing `error` connection is recorded as a *handled*
+//! failure; only its error port is live, carrying `{error, node, retryable}`,
+//! and the run continues.
+use super::*;
+use anyhow::anyhow;
+use registry::{permanent, Flow as Kind, NodeDescriptor};
+use serde_json::Map;
+use sha2::Digest;
+use std::{future::Future, pin::Pin};
+
+/// Deepest nesting of sub-workflows.
+pub const MAX_SUBWORKFLOW_DEPTH: usize = 8;
+/// Most loop iterations.
+/// Largest total size of a loop's kept iteration results.
+const MAX_LOOP_RESULT_BYTES: u64 = 16 * 1024 * 1024;
+pub const MAX_ITERATIONS: u64 = 10_000;
+/// Longest wait (one year).
+pub const MAX_WAIT_SECONDS: f64 = 31_536_000.0;
+/// Statuses of a run paused on a durable wait.
+pub const WAIT_STATUSES: [&str; 2] = ["waiting_timer", "waiting_event"];
+
+/// Escape a node id for use as a JSON pointer segment.
+fn segment(id: &str) -> String {
+    id.replace('~', "~0").replace('/', "~1")
+}
+pub(crate) fn node_ptr(frame: &str, id: &str) -> String {
+    format!("{frame}/nodes/{}", segment(id))
+}
+fn at<'a>(r: &'a Value, ptr: &str) -> &'a Value {
+    static NULL: Value = Value::Null;
+    r.pointer(ptr).unwrap_or(&NULL)
+}
+/// The value at `ptr`, creating empty objects along the way.
+fn at_mut<'a>(r: &'a mut Value, ptr: &str) -> &'a mut Value {
+    let mut v = r;
+    for part in ptr.split('/').skip(1) {
+        let key = part.replace("~1", "/").replace("~0", "~");
+        if !v.is_object() {
+            *v = json!({});
+        }
+        v = v.as_object_mut().unwrap().entry(key).or_insert(Value::Null);
+    }
+    v
+}
+
+/// The loop that owns each loop-body node (the innermost loop whose body
+/// contains it). Nodes outside every loop are absent. Also checks that loop
+/// bodies are closed: a body node may only be reached from the loop's `body`
+/// port or from other nodes of the same body.
+pub fn loop_owners(w: &Workflow) -> Result<BTreeMap<String, String>> {
+    let mut bodies: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for l in &w.nodes {
+        if registry::resolve(&l.kind)?.flow != Kind::Loop {
+            continue;
+        }
+        let mut body = BTreeSet::new();
+        let mut stack: Vec<String> = w
+            .connections
+            .iter()
+            .filter(|e| e.from == l.id && e.port == "body")
+            .map(|e| e.to.clone())
+            .collect();
+        while let Some(n) = stack.pop() {
+            if body.insert(n.clone()) {
+                stack.extend(
+                    w.connections
+                        .iter()
+                        .filter(|e| e.from == n)
+                        .map(|e| e.to.clone()),
+                );
+            }
+        }
+        for n in &body {
+            for e in w.connections.iter().filter(|e| &e.to == n) {
+                let entry = e.from == l.id && e.port == "body";
+                if !entry && !body.contains(&e.from) {
+                    bail!(
+                        "Loop {} body node {n} is also reached from {} outside the loop; connect outside nodes to the loop's done output",
+                        l.id,
+                        e.from
+                    )
+                }
+            }
+        }
+        bodies.insert(l.id.clone(), body);
+    }
+    let mut owners = BTreeMap::new();
+    for n in &w.nodes {
+        if let Some((owner, _)) = bodies
+            .iter()
+            .filter(|(_, body)| body.contains(&n.id))
+            .min_by_key(|(_, body)| body.len())
+        {
+            owners.insert(n.id.clone(), owner.clone());
+        }
+    }
+    Ok(owners)
+}
+
+/// Nodes a frame runs, in topological order: those owned by `owner`
+/// (`None` = outside every loop).
+fn frame_order(
+    order: &[String],
+    owners: &BTreeMap<String, String>,
+    owner: Option<&str>,
+) -> Vec<String> {
+    order
+        .iter()
+        .filter(|n| owners.get(*n).map(String::as_str) == owner)
+        .cloned()
+        .collect()
+}
+
+/// Output of a finished frame: the outputs of its terminal nodes (no outgoing
+/// connection inside the frame). One terminal gives its value, several an
+/// object by node id, none `null`. Skipped terminals are left out.
+fn frame_result(r: &Value, frame: &str, w: &Workflow, order: &[String]) -> Value {
+    let inside: BTreeSet<&String> = order.iter().collect();
+    let mut out = Map::new();
+    for id in order {
+        let terminal = !w
+            .connections
+            .iter()
+            .any(|e| &e.from == id && inside.contains(&e.to));
+        let rec = at(r, &node_ptr(frame, id));
+        if terminal && rec["status"] == "succeeded" {
+            out.insert(id.clone(), rec["output"].clone());
+        }
+    }
+    match out.len() {
+        0 => Value::Null,
+        1 => out.into_iter().next().unwrap().1,
+        _ => Value::Object(out),
+    }
+}
+
+/// Set every `running` status under `v` (nested frames included) to `status`.
+pub(crate) fn mark_running(nodes: &mut Value, status: &str) {
+    // Walk node records and their nested frames only, never user data
+    // (outputs, iteration results, wait input or variables).
+    let Some(records) = nodes.as_object_mut() else {
+        return;
+    };
+    for rec in records.values_mut() {
+        if rec.get("status") == Some(&json!("running")) {
+            rec["status"] = json!(status);
+        }
+        for nested in ["frame", "child"] {
+            if let Some(inner) = rec.get_mut(nested).and_then(|f| f.get_mut("nodes")) {
+                mark_running(inner, status);
+            }
+        }
+    }
+}
+
+/// Expression options of a workflow.
+pub(crate) fn options_for(w: &Workflow, language: u64) -> expr::Options {
+    expr::Options::language(language, w.settings["strictExpressions"] == json!(true))
+}
+
+/// Language a workflow selects (`settings.expressionLanguage`, default 1).
+pub fn workflow_language(w: &Workflow) -> u64 {
+    w.settings["expressionLanguage"].as_u64().unwrap_or(1)
+}
+
+#[derive(Clone)]
+struct Frame<'w> {
+    workflow: &'w Workflow,
+    owners: BTreeMap<String, String>,
+    order: Vec<String>,
+    /// Pointer to the object holding this frame's `nodes` (`""` = run record).
+    path: String,
+    /// Pointer to the object holding this workflow frame's `vars`.
+    vars: String,
+    /// Pointer to the `nodeTypes` pins of this workflow.
+    pins: String,
+    input: Value,
+    /// Extra environment entries (`item`, `index`, `loop`).
+    extra: Map<String, Value>,
+    /// Outputs of enclosing frames (loop bodies see their workflow's nodes).
+    outer: Map<String, Value>,
+    /// Prefix that keeps approvals of different iterations apart.
+    scope: String,
+    /// Inside a loop body: the loop id whose `body` port delivers `item`.
+    entry: Option<(String, Value)>,
+    options: expr::Options,
+    /// Ids of the workflows above this frame (sub-workflow recursion check).
+    chain: Vec<String>,
+}
+
+enum Step {
+    Output(Value),
+    Paused,
+}
+
+type Boxed<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
+
+/// What travels along a connection from a settled parent, if anything.
+fn route(parent_id: &str, parent: &Value, d: &NodeDescriptor, port: &str) -> Option<Value> {
+    match parent["status"].as_str() {
+        Some("succeeded") => {}
+        Some("failed") if parent["handled"] == json!(true) => {
+            return (port == "error").then(|| {
+                json!({"error": parent["error"], "node": parent_id, "retryable": parent["retryable"]})
+            })
+        }
+        _ => return None,
+    }
+    let output = &parent["output"];
+    match port {
+        "error" => None,
+        "out" => Some(output.clone()),
+        _ if d.flow == Kind::Routing => (output["port"] == port).then(|| output["value"].clone()),
+        // logic.if@1: the whole result goes to the matching branch.
+        "true" | "false" => {
+            (output["condition"].as_bool() == Some(port == "true")).then(|| output.clone())
+        }
+        _ => Some(output.clone()),
+    }
+}
+
+impl Engine {
+    /// Execute (or continue) a run from its record.
+    pub(crate) async fn execute_run(
+        &self,
+        w: Workflow,
+        input: Value,
+        mut r: Value,
+    ) -> Result<Value> {
+        let order = validate(&w)?;
+        let run_id = r["id"].as_str().context("Missing execution id")?.to_owned();
+        // Revocation is checked at run time too, including resumed runs.
+        trust::ensure_usable(&self.db.lock().unwrap(), &w)?;
+        registry::check_pins(&r)?;
+        let language = r["expressionLanguage"].as_u64().unwrap_or(1);
+        let seconds = w.settings["timeout"]
+            .as_f64()
+            .unwrap_or(3600.0)
+            .clamp(0.01, 86400.0);
+        let owners = loop_owners(&w)?;
+        let frame = Frame {
+            workflow: &w,
+            order: frame_order(&order, &owners, None),
+            owners,
+            path: String::new(),
+            vars: String::new(),
+            pins: "/nodeTypes".into(),
+            input,
+            extra: Map::new(),
+            outer: Map::new(),
+            scope: String::new(),
+            entry: None,
+            options: options_for(&w, language),
+            chain: vec![],
+        };
+        let mut token = None;
+        let work = async {
+            if self.run_frame(&mut r, &frame, &mut token).await? {
+                r["status"] = json!("succeeded");
+            }
+            Ok::<(), anyhow::Error>(())
+        };
+        let outcome = tokio::select! {
+            result = tokio::time::timeout(Duration::from_secs_f64(seconds), work) => Some(result),
+            cancelled = self.wait_for_cancellation(&run_id) => {cancelled?; None},
+        };
+        match outcome {
+            None => r["status"] = json!("cancelled"),
+            Some(Ok(Ok(()))) => {}
+            Some(Ok(Err(e))) => {
+                r["status"] = json!("failed");
+                r["error"] = json!(e.to_string());
+            }
+            Some(Err(_)) => {
+                r["status"] = json!("timed_out");
+                r["error"] = json!("Workflow deadline exceeded");
+            }
+        }
+        if r["status"] == "timed_out" || r["status"] == "cancelled" {
+            let terminal = r["status"].as_str().unwrap().to_owned();
+            mark_running(&mut r["nodes"], &terminal);
+        }
+        r["finished"] = json!(now());
+        self.finish_run(&mut r)?;
+        if matches!(r["status"].as_str(), Some("failed" | "timed_out")) {
+            self.run_error_handler(&w, &mut r).await?;
+        }
+        if let Some(token) = token {
+            // Shown once to the caller that created the wait; only its hash is stored.
+            r["waitToken"] = json!(token);
+        }
+        Ok(r)
+    }
+
+    /// Run the workflow's error handler (`settings.errorWorkflow`) once for a
+    /// failed or timed-out run. Handler runs never trigger handlers.
+    async fn run_error_handler(&self, w: &Workflow, r: &mut Value) -> Result<()> {
+        let Some(handler) = w.settings["errorWorkflow"].as_str() else {
+            return Ok(());
+        };
+        if r.get("errorHandlerFor").is_some() || r.get("errorHandler").is_some() {
+            return Ok(());
+        }
+        let failed_node = r["nodes"]
+            .as_object()
+            .and_then(|n| {
+                n.iter()
+                    .find(|(_, v)| v["status"] == "failed" && v["handled"] != json!(true))
+            })
+            .map(|(k, _)| k.clone());
+        let input = json!({
+            "run": {"id": r["id"], "workflow": r["workflow_id"], "status": r["status"], "error": r["error"]},
+            "failedNode": failed_node,
+        });
+        let outcome = self
+            .start_run(
+                handler,
+                input,
+                Some(r["id"].as_str().unwrap_or_default().to_owned()),
+            )
+            .await;
+        r["errorHandler"] = match outcome {
+            Ok(h) => json!({"workflow": handler, "run": h["id"], "status": h["status"]}),
+            Err(e) => json!({"workflow": handler, "error": e.to_string()}),
+        };
+        self.checkpoint(r)
+    }
+
+    /// Start a new run. `handler_for` marks an error-handler run.
+    pub(crate) fn start_run<'a>(
+        &'a self,
+        id: &'a str,
+        input: Value,
+        handler_for: Option<String>,
+    ) -> Boxed<'a, Value> {
+        Box::pin(async move {
+            let w = self.expand_plugins(&self.workflow(id)?)?;
+            validate(&w)?;
+            let run_id = uuid::Uuid::new_v4().to_string();
+            let _lease = self.lock_run(&run_id)?;
+            let mut r = json!({"id":run_id,"workflow_id":id,"created":now(),"status":"running","nodes":{},"workflow":w,"nodeTypes":registry::pin(&w)?,"expressionLanguage":workflow_language(&w),"input":input,"approvals":[]});
+            if let Some(parent) = handler_for {
+                r["errorHandlerFor"] = json!(parent);
+            }
+            self.checkpoint(&r)?;
+            self.execute_run(w, input, r).await
+        })
+    }
+
+    /// Run one frame. `Ok(true)` when it finished, `Ok(false)` when the run
+    /// paused (approval or wait).
+    fn run_frame<'a>(
+        &'a self,
+        r: &'a mut Value,
+        f: &'a Frame<'a>,
+        token: &'a mut Option<String>,
+    ) -> Boxed<'a, bool> {
+        Box::pin(async move {
+            for nid in &f.order {
+                let rec_ptr = node_ptr(&f.path, nid);
+                {
+                    let rec = at(r, &rec_ptr);
+                    let status = rec["status"].as_str().unwrap_or_default();
+                    if status == "succeeded"
+                        || status == "skipped"
+                        || (status == "failed" && rec["handled"] == json!(true))
+                    {
+                        continue;
+                    }
+                }
+                let n = f.workflow.nodes.iter().find(|n| &n.id == nid).unwrap();
+                let pin = |id: &str| -> Result<&'static NodeDescriptor> {
+                    let kind = f
+                        .workflow
+                        .nodes
+                        .iter()
+                        .find(|n| n.id == id)
+                        .map(|n| n.kind.as_str());
+                    // Runs created before the registry have no pins: version 1.
+                    registry::resolve(
+                        at(r, &format!("{}/{}", f.pins, segment(id)))
+                            .as_str()
+                            .or(kind)
+                            .unwrap_or_default(),
+                    )
+                };
+                let descriptor = pin(nid)?;
+                let incoming: Vec<&Edge> = f
+                    .workflow
+                    .connections
+                    .iter()
+                    .filter(|e| &e.to == nid)
+                    .collect();
+                let mut live: Vec<(String, Value)> = vec![];
+                for e in &incoming {
+                    if let Some((loop_id, item)) = &f.entry {
+                        if &e.from == loop_id && e.port == "body" {
+                            live.push((loop_id.clone(), item.clone()));
+                            continue;
+                        }
+                    }
+                    let parent = at(r, &node_ptr(&f.path, &e.from));
+                    if let Some(v) = route(&e.from, parent, pin(&e.from)?, &e.port) {
+                        live.push((e.from.clone(), v));
+                    }
+                }
+                if !incoming.is_empty() && live.is_empty() {
+                    *at_mut(r, &rec_ptr) = json!({"status":"skipped"});
+                    self.checkpoint(r)?;
+                    continue;
+                }
+                if descriptor.pauses_for_approval
+                    && !r["approvals"].as_array().into_iter().flatten().any(|a| {
+                        a["node"] == json!(nid) && a["scope"].as_str().unwrap_or("") == f.scope
+                    })
+                {
+                    r["status"] = json!("waiting_approval");
+                    r["waitingNode"] = json!(nid);
+                    if !f.scope.is_empty() {
+                        r["waitingScope"] = json!(f.scope);
+                    }
+                    return Ok(false);
+                }
+                let data = match live.len() {
+                    _ if incoming.is_empty() => f.input.clone(),
+                    1 => live[0].1.clone(),
+                    _ => json!(live.iter().map(|(_, v)| v.clone()).collect::<Vec<_>>()),
+                };
+                let env = self.environment(r, f, &data);
+                let result = match descriptor.flow {
+                    Kind::Loop => self.run_loop(r, f, n, &rec_ptr, &env, token).await,
+                    Kind::Subworkflow => {
+                        self.run_subworkflow(r, f, n, &rec_ptr, &data, &env, token)
+                            .await
+                    }
+                    Kind::Wait => self.enter_wait(r, f, n, &rec_ptr, &data, &env, token),
+                    Kind::SetVariable => self.set_variable(r, f, n, &env),
+                    Kind::Plain | Kind::Routing => {
+                        self.run_node(r, f, n, descriptor, &rec_ptr, &data, &env, &live)
+                            .await
+                    }
+                };
+                match result {
+                    Ok(Step::Paused) => return Ok(false),
+                    Ok(Step::Output(v)) => {
+                        let rec = at_mut(r, &rec_ptr);
+                        if !rec.is_object() {
+                            *rec = json!({});
+                        }
+                        rec["status"] = json!("succeeded");
+                        rec["output"] = v;
+                        for key in ["error", "retryable", "handled"] {
+                            rec.as_object_mut().unwrap().remove(key);
+                        }
+                        self.checkpoint(r)?;
+                    }
+                    Err(e) => {
+                        let handled = f
+                            .workflow
+                            .connections
+                            .iter()
+                            .any(|c| &c.from == nid && c.port == "error");
+                        let retryable = registry::is_retryable(&e);
+                        let rec = at_mut(r, &rec_ptr);
+                        if !rec.is_object() {
+                            *rec = json!({});
+                        }
+                        rec["status"] = json!("failed");
+                        rec["error"] = json!(e.to_string());
+                        rec["retryable"] = json!(retryable);
+                        if handled {
+                            rec["handled"] = json!(true);
+                            self.checkpoint(r)?;
+                            continue;
+                        }
+                        return Err(e);
+                    }
+                }
+            }
+            Ok(true)
+        })
+    }
+
+    fn environment(&self, r: &Value, f: &Frame<'_>, data: &Value) -> Value {
+        let mut nodes = f.outer.clone();
+        if let Some(own) = at(r, &format!("{}/nodes", f.path)).as_object() {
+            for (k, v) in own {
+                nodes.insert(k.clone(), v["output"].clone());
+            }
+        }
+        let mut env = json!({"input": data, "nodes": nodes, "variables": f.workflow.variables});
+        let vars = at(r, &format!("{}/vars", f.vars));
+        if f.options.language >= 2 || vars.is_object() {
+            env["vars"] = if vars.is_object() {
+                vars.clone()
+            } else {
+                json!({})
+            };
+        }
+        if f.options.language >= 2 {
+            env["run"] = json!({"id": r["id"], "workflow": f.workflow.id});
+        }
+        for (k, v) in &f.extra {
+            env[k] = v.clone();
+        }
+        env
+    }
+
+    /// A handler node, with retries, the node timeout and error classification.
+    #[allow(clippy::too_many_arguments)]
+    async fn run_node(
+        &self,
+        r: &mut Value,
+        f: &Frame<'_>,
+        n: &Node,
+        d: &NodeDescriptor,
+        rec_ptr: &str,
+        data: &Value,
+        env: &Value,
+        live: &[(String, Value)],
+    ) -> Result<Step> {
+        for attempt in 1..=n.retry.attempts {
+            *at_mut(r, rec_ptr) = json!({"status":"running","attempts":attempt});
+            self.checkpoint(r)?;
+            let call = d.handler.execute(registry::NodeContext {
+                engine: self,
+                workflow: f.workflow,
+                node: n,
+                data,
+                env,
+                options: &f.options,
+                inputs: live,
+            });
+            let result = match n.timeout {
+                Some(s) => match tokio::time::timeout(Duration::from_secs_f64(s), call).await {
+                    Ok(result) => result,
+                    Err(_) => Err(anyhow!("Node timed out after {s} s")),
+                },
+                None => call.await,
+            };
+            let error = match result {
+                Ok(v) if v.to_string().len() > 4 * 1024 * 1024 => {
+                    permanent("Node output exceeds 4 MiB")
+                }
+                Ok(v) => return Ok(Step::Output(v)),
+                Err(e) => e,
+            };
+            if attempt == n.retry.attempts || !registry::is_retryable(&error) {
+                return Err(error);
+            }
+            tokio::time::sleep(Duration::from_secs_f64(
+                (n.retry.backoff * 2f64.powi(attempt as i32 - 1)).min(60.0),
+            ))
+            .await;
+        }
+        unreachable!("validated retry attempts are at least 1")
+    }
+
+    async fn run_loop(
+        &self,
+        r: &mut Value,
+        f: &Frame<'_>,
+        n: &Node,
+        rec_ptr: &str,
+        env: &Value,
+        token: &mut Option<String>,
+    ) -> Result<Step> {
+        let p = expr::resolve(&n.parameters, env, &f.options).map_err(registry::make_permanent)?;
+        let items = p["items"]
+            .as_array()
+            .ok_or_else(|| permanent("Loop requires an items array"))?
+            .clone();
+        let limit = p["maxIterations"]
+            .as_u64()
+            .unwrap_or(1000)
+            .min(MAX_ITERATIONS);
+        if items.len() as u64 > limit {
+            return Err(permanent(format!(
+                "Loop has {} items, more than its iteration limit of {limit}",
+                items.len()
+            )));
+        }
+        {
+            let rec = at_mut(r, rec_ptr);
+            // Keep finished iterations when continuing (approval, wait, resume).
+            if !rec["iterations"].is_array() {
+                *rec = json!({"status":"running","iterations":[],"count":items.len()});
+            } else {
+                rec["status"] = json!("running");
+            }
+        }
+        self.checkpoint(r)?;
+        let order = frame_order(&f.order_all(), &f.owners, Some(&n.id));
+        let frame_ptr = format!("{rec_ptr}/frame");
+        loop {
+            let index = at(r, rec_ptr)["iterations"].as_array().map_or(0, Vec::len);
+            if index >= items.len() {
+                break;
+            }
+            if at(r, &frame_ptr)["index"] != json!(index) {
+                *at_mut(r, &frame_ptr) = json!({"index": index, "nodes": {}});
+            }
+            let item = items[index].clone();
+            let mut outer = f.outer.clone();
+            if let Some(own) = at(r, &format!("{}/nodes", f.path)).as_object() {
+                for (k, v) in own {
+                    outer.insert(k.clone(), v["output"].clone());
+                }
+            }
+            let mut extra = f.extra.clone();
+            extra.insert("item".into(), item.clone());
+            extra.insert("index".into(), json!(index));
+            extra.insert(
+                "loop".into(),
+                json!({"id": n.id, "index": index, "count": items.len()}),
+            );
+            let body = Frame {
+                workflow: f.workflow,
+                owners: f.owners.clone(),
+                order: order.clone(),
+                path: frame_ptr.clone(),
+                vars: f.vars.clone(),
+                pins: f.pins.clone(),
+                input: item.clone(),
+                extra,
+                outer,
+                scope: format!("{}{}[{index}]/", f.scope, n.id),
+                entry: Some((n.id.clone(), item)),
+                options: f.options,
+                chain: f.chain.clone(),
+            };
+            match self.run_frame(r, &body, token).await {
+                Ok(true) => {
+                    let result = frame_result(r, &frame_ptr, f.workflow, &order);
+                    let rec = at_mut(r, rec_ptr);
+                    // Results are kept in the run record: bound their total size.
+                    let size =
+                        rec["resultBytes"].as_u64().unwrap_or(0) + result.to_string().len() as u64;
+                    if size > MAX_LOOP_RESULT_BYTES {
+                        return Err(permanent(format!(
+                            "Loop {} results exceed {} MiB at iteration {index}",
+                            n.id,
+                            MAX_LOOP_RESULT_BYTES / (1024 * 1024)
+                        )));
+                    }
+                    rec["resultBytes"] = json!(size);
+                    rec["iterations"].as_array_mut().unwrap().push(result);
+                    rec.as_object_mut().unwrap().remove("frame");
+                    self.checkpoint(r)?;
+                }
+                Ok(false) => return Ok(Step::Paused),
+                Err(e) => return Err(e.context(format!("Loop {} iteration {index} failed", n.id))),
+            }
+        }
+        let rec = at_mut(r, rec_ptr);
+        let iterations = rec["iterations"].take();
+        rec.as_object_mut().unwrap().remove("iterations");
+        rec.as_object_mut().unwrap().remove("resultBytes");
+        Ok(Step::Output(iterations))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn run_subworkflow(
+        &self,
+        r: &mut Value,
+        f: &Frame<'_>,
+        n: &Node,
+        rec_ptr: &str,
+        data: &Value,
+        env: &Value,
+        token: &mut Option<String>,
+    ) -> Result<Step> {
+        let p = expr::resolve(&n.parameters, env, &f.options).map_err(registry::make_permanent)?;
+        let id = p["workflow"]
+            .as_str()
+            .ok_or_else(|| permanent("Sub-workflow needs a workflow id"))?
+            .to_owned();
+        let mut chain = f.chain.clone();
+        chain.push(f.workflow.id.clone());
+        if chain.contains(&id) {
+            return Err(permanent(format!(
+                "Sub-workflow recursion: {} -> {id}",
+                chain.join(" -> ")
+            )));
+        }
+        if chain.len() > MAX_SUBWORKFLOW_DEPTH {
+            return Err(permanent(format!(
+                "Sub-workflows nest at most {MAX_SUBWORKFLOW_DEPTH} levels"
+            )));
+        }
+        // The version is pinned in the record the first time the node runs.
+        let pinned = at(r, rec_ptr)["version"].as_i64();
+        let version = match pinned.or_else(|| p["version"].as_i64()) {
+            Some(v) => v,
+            None => self
+                .db
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT MAX(version) FROM versions WHERE id=?",
+                    [&id],
+                    |row| row.get::<_, Option<i64>>(0),
+                )?
+                .ok_or_else(|| permanent(format!("Sub-workflow {id} not found")))?,
+        };
+        let body: String = self
+            .db
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT body FROM versions WHERE id=? AND version=?",
+                params![id, version],
+                |row| row.get(0),
+            )
+            .map_err(|_| permanent(format!("Sub-workflow {id} version {version} not found")))?;
+        let child: Workflow = serde_json::from_str(&body)?;
+        let child = self
+            .expand_plugins(&child)
+            .map_err(registry::make_permanent)?;
+        let child_order = validate(&child).map_err(registry::make_permanent)?;
+        trust::ensure_usable(&self.db.lock().unwrap(), &child).map_err(registry::make_permanent)?;
+        let language = workflow_language(&child);
+        if language > expr::LATEST {
+            return Err(permanent(format!(
+                "Sub-workflow {id} uses expression language {language}, newer than this nodin supports"
+            )));
+        }
+        {
+            let rec = at_mut(r, rec_ptr);
+            if pinned.is_none() || !rec["child"].is_object() {
+                *rec = json!({
+                    "status": "running", "workflow": id, "version": version,
+                    "child": {"nodes": {}, "nodeTypes": registry::pin(&child)?, "expressionLanguage": language}
+                });
+            } else {
+                rec["status"] = json!("running");
+            }
+        }
+        self.checkpoint(r)?;
+        let owners = loop_owners(&child)?;
+        let child_ptr = format!("{rec_ptr}/child");
+        let frame = Frame {
+            workflow: &child,
+            order: frame_order(&child_order, &owners, None),
+            owners,
+            path: child_ptr.clone(),
+            vars: child_ptr.clone(),
+            pins: format!("{child_ptr}/nodeTypes"),
+            input: if p.get("input").is_some() {
+                p["input"].clone()
+            } else {
+                data.clone()
+            },
+            extra: Map::new(),
+            outer: Map::new(),
+            scope: format!("{}{}/", f.scope, n.id),
+            entry: None,
+            options: options_for(&child, language),
+            chain,
+        };
+        match self.run_frame(r, &frame, token).await {
+            Ok(true) => {
+                let order = frame.order.clone();
+                Ok(Step::Output(frame_result(r, &child_ptr, &child, &order)))
+            }
+            Ok(false) => Ok(Step::Paused),
+            Err(e) => Err(e.context(format!("Sub-workflow {id} version {version} failed"))),
+        }
+    }
+
+    fn set_variable(&self, r: &mut Value, f: &Frame<'_>, n: &Node, env: &Value) -> Result<Step> {
+        let p = expr::resolve(&n.parameters, env, &f.options).map_err(registry::make_permanent)?;
+        let name = p["name"].as_str().unwrap_or_default();
+        let valid = name.len() <= 64
+            && name
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if !valid {
+            return Err(permanent(
+                "A variable name starts with a letter or _ and has at most 64 letters, digits or _",
+            ));
+        }
+        let value = p["value"].clone();
+        let vars = at_mut(r, &format!("{}/vars", f.vars));
+        if !vars.is_object() {
+            *vars = json!({});
+        }
+        if vars.as_object().unwrap().len() >= 256 && vars.get(name).is_none() {
+            return Err(permanent("A run holds at most 256 variables"));
+        }
+        vars[name] = value.clone();
+        Ok(Step::Output(value))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn enter_wait(
+        &self,
+        r: &mut Value,
+        f: &Frame<'_>,
+        n: &Node,
+        rec_ptr: &str,
+        data: &Value,
+        env: &Value,
+        token: &mut Option<String>,
+    ) -> Result<Step> {
+        // Still waiting (continued without being resumed): pause again.
+        if at(r, rec_ptr)["status"] == "waiting" && r["wait"]["path"] == json!(rec_ptr) {
+            let mode = r["wait"]["mode"].as_str().unwrap_or("time");
+            r["status"] = json!(if mode == "event" {
+                "waiting_event"
+            } else {
+                "waiting_timer"
+            });
+            return Ok(Step::Paused);
+        }
+        let p = expr::resolve(&n.parameters, env, &f.options).map_err(registry::make_permanent)?;
+        let mode = p["mode"].as_str().unwrap_or("time");
+        let id = uuid::Uuid::new_v4().to_string();
+        let mut secret = zeroize::Zeroizing::new([0u8; 32]);
+        getrandom::fill(secret.as_mut()).map_err(|e| anyhow!("No secure random source: {e}"))?;
+        let plain = hex::encode(secret.as_ref());
+        let hash = hex::encode(sha2::Sha256::digest(plain.as_bytes()));
+        let mut wait = json!({
+            "id": id, "mode": mode, "node": n.id, "path": rec_ptr, "scope": f.scope,
+            "created": now(), "tokenHash": hash, "input": data,
+        });
+        match mode {
+            "time" => {
+                let due = match (p["until"].as_f64(), p["seconds"].as_f64()) {
+                    (Some(until), _) => until,
+                    (None, Some(s)) if s.is_finite() && (0.0..=MAX_WAIT_SECONDS).contains(&s) => {
+                        now() + s
+                    }
+                    _ => {
+                        return Err(permanent(
+                            "A time wait needs seconds (0 to one year) or until",
+                        ))
+                    }
+                };
+                if !due.is_finite() || due > now() + MAX_WAIT_SECONDS {
+                    return Err(permanent("A wait can last at most one year"));
+                }
+                wait["dueAt"] = json!(due);
+            }
+            "event" => {
+                let event = p["event"]
+                    .as_str()
+                    .filter(|e| !e.is_empty() && e.len() <= 120)
+                    .ok_or_else(|| {
+                        permanent("An event wait needs an event name (1–120 characters)")
+                    })?;
+                wait["event"] = json!(event);
+            }
+            other => return Err(permanent(format!("Unknown wait mode {other}"))),
+        }
+        let mut public = json!({"id": id, "mode": mode});
+        for key in ["dueAt", "event"] {
+            if let Some(v) = wait.get(key) {
+                public[key] = v.clone();
+            }
+        }
+        *at_mut(r, rec_ptr) = json!({"status": "waiting", "wait": public});
+        r["status"] = json!(if mode == "event" {
+            "waiting_event"
+        } else {
+            "waiting_timer"
+        });
+        r["wait"] = wait;
+        *token = Some(plain);
+        Ok(Step::Paused)
+    }
+
+    /// Continue a run paused on `flow.wait` (ADR-010). Timer waits resume only
+    /// once due unless `early` is set; there is no timer service before H1.
+    /// The payload becomes the wait node's output (default: its input for a
+    /// timer, `null` for an event).
+    pub async fn resume_wait(
+        &self,
+        id: &str,
+        wait_id: &str,
+        payload: Option<Value>,
+        early: bool,
+    ) -> Result<Value> {
+        let _lease = self.lock_run(id)?;
+        let mut r = self.run_record(id)?;
+        let prior = r["status"].as_str().unwrap_or_default().to_owned();
+        if !WAIT_STATUSES.contains(&prior.as_str()) {
+            bail!("This execution is not waiting on a wait node")
+        }
+        let wait = r["wait"].clone();
+        if wait["id"] != json!(wait_id) {
+            bail!("This execution is not waiting on wait {wait_id}")
+        }
+        if wait["mode"] == "time" && !early && wait["dueAt"].as_f64().is_some_and(|d| d > now()) {
+            bail!(
+                "This wait is not due until {} (Unix time); resume it early explicitly to continue now",
+                wait["dueAt"]
+            )
+        }
+        let w: Workflow = serde_json::from_value(r["workflow"].clone())
+            .context("Execution has no resumable snapshot")?;
+        validate(&w)?;
+        trust::ensure_usable(&self.db.lock().unwrap(), &w)?;
+        registry::check_pins(&r)?;
+        let output = payload.unwrap_or_else(|| {
+            if wait["mode"] == "time" {
+                wait["input"].clone()
+            } else {
+                Value::Null
+            }
+        });
+        if output.to_string().len() > 1024 * 1024 {
+            bail!("Wait payload exceeds 1 MiB")
+        }
+        let path = wait["path"]
+            .as_str()
+            .context("Invalid wait state")?
+            .to_owned();
+        *at_mut(&mut r, &path) = json!({
+            "status": "succeeded", "output": output,
+            "wait": {"id": wait["id"], "mode": wait["mode"], "resumed": now(), "early": early},
+        });
+        if !r["waits"].is_array() {
+            r["waits"] = json!([]);
+        }
+        r["waits"].as_array_mut().unwrap().push(json!({
+            "id": wait["id"], "node": wait["node"], "mode": wait["mode"], "resumed": now(), "early": early,
+        }));
+        r.as_object_mut().unwrap().remove("wait");
+        r.as_object_mut().unwrap().remove("finished");
+        r["status"] = json!("running");
+        let changed = self.db.lock().unwrap().execute(
+            "UPDATE runs SET status='running',body=? WHERE id=? AND status=?",
+            params![r.to_string(), id, prior],
+        )?;
+        if changed != 1 {
+            bail!("Execution was already claimed by another client")
+        }
+        self.execute_run(w, r["input"].clone(), r).await
+    }
+
+    /// Resume an event wait by the token returned when the wait started.
+    /// The token is never stored, only its SHA-256.
+    pub async fn resume_wait_token(&self, token: &str, payload: Option<Value>) -> Result<Value> {
+        let hash = hex::encode(sha2::Sha256::digest(token.trim().as_bytes()));
+        let found = {
+            let db = self.db.lock().unwrap();
+            let mut s = db.prepare("SELECT id, body FROM runs WHERE status='waiting_event'")?;
+            let rows = s.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            let mut found = None;
+            for row in rows {
+                let (id, body) = row?;
+                let r: Value = serde_json::from_str(&body)?;
+                if r["wait"]["tokenHash"] == json!(hash) {
+                    found = Some((id, r["wait"]["id"].as_str().unwrap_or_default().to_owned()));
+                    break;
+                }
+            }
+            found
+        };
+        let (id, wait_id) = found.context("No execution is waiting for this token")?;
+        self.resume_wait(&id, &wait_id, payload, false).await
+    }
+}
+
+impl Frame<'_> {
+    /// The full topological order of the frame's workflow.
+    fn order_all(&self) -> Vec<String> {
+        validate(self.workflow).unwrap_or_default()
+    }
+}

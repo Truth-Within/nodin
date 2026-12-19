@@ -553,7 +553,7 @@ fn nodes_list_and_describe_come_from_the_registry() {
     let list = call(&["nodes", "list"]);
     assert!(list.status.success());
     let nodes: serde_json::Value = serde_json::from_slice(&list.stdout).unwrap();
-    assert_eq!(nodes.as_array().unwrap().len(), 13);
+    assert_eq!(nodes.as_array().unwrap().len(), 20);
     assert!(nodes[0].get("parameters").is_none());
     let http = call(&["nodes", "describe", "http.request@1"]);
     let http: serde_json::Value = serde_json::from_slice(&http.stdout).unwrap();
@@ -628,4 +628,95 @@ fn publisher_keygen_sign_trust_install_and_revoke() {
     json(call(&["plugins", "revoke", "greet", "--reason", "test"]));
     assert_eq!(json(call(&["plugins", "list"]))[0]["trust"], "revoked");
     assert_eq!(json(call(&["plugins", "revocations"]))[0]["reason"], "test");
+}
+
+#[test]
+fn expr_eval_is_pure_and_bounded() {
+    let dir = tempfile::tempdir().unwrap();
+    let call = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_n3n"))
+            .arg("--home")
+            .arg(dir.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let ok = call(&[
+        "expr",
+        "eval",
+        "len(input.items) * 2",
+        "--input",
+        r#"{"items":[1,2,3]}"#,
+    ]);
+    assert!(ok.status.success());
+    let v: serde_json::Value = serde_json::from_slice(&ok.stdout).unwrap();
+    assert_eq!(v["value"], 6);
+    let strict = call(&["expr", "eval", "input.missing", "--strict"]);
+    assert!(!strict.status.success());
+    assert!(!call(&["expr", "eval", "readFile(\"/etc/passwd\")"])
+        .status
+        .success());
+    assert!(!call(&["expr", "eval", "1", "--language", "3"])
+        .status
+        .success());
+}
+
+#[test]
+fn waits_resume_from_the_cli() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wait.json");
+    std::fs::write(&path, r#"{"schemaVersion":1,"id":"wait","name":"Wait","settings":{"expressionLanguage":2},"nodes":[{"id":"t","type":"flow.wait","parameters":{"mode":"time","seconds":3600}},{"id":"e","type":"flow.wait","parameters":{"mode":"event","event":"go"}},{"id":"out","type":"data.set","parameters":{"value":"{{ \"got \" + input }}"}}],"connections":[{"from":"t","to":"e"},{"from":"e","to":"out"}]}"#).unwrap();
+    let call = |args: &[&str], stdin: Option<&str>| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_n3n"))
+            .arg("--home")
+            .arg(dir.path())
+            .args(args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        if let Some(text) = stdin {
+            use std::io::Write;
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(text.as_bytes())
+                .unwrap();
+        }
+        child.wait_with_output().unwrap()
+    };
+    assert!(call(&["workflow", "import", path.to_str().unwrap()], None)
+        .status
+        .success());
+    let paused = call(&["workflow", "run", "wait"], None);
+    let run: serde_json::Value = serde_json::from_slice(&paused.stdout).unwrap();
+    assert_eq!(run["status"], "waiting_timer");
+    let id = run["id"].as_str().unwrap();
+    let wait_id = run["wait"]["id"].as_str().unwrap();
+    // Not due yet: refused without --early.
+    assert!(!call(&["runs", "resume-wait", id, wait_id], None)
+        .status
+        .success());
+    let resumed = call(&["runs", "resume-wait", id, wait_id, "--early"], None);
+    assert!(resumed.status.success());
+    let run: serde_json::Value = serde_json::from_slice(&resumed.stdout).unwrap();
+    assert_eq!(run["status"], "waiting_event");
+    let token = run["waitToken"].as_str().unwrap().to_owned();
+    let done = call(
+        &["runs", "resume-token", "--payload", "\"ok\""],
+        Some(&token),
+    );
+    assert!(
+        done.status.success(),
+        "{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    let run: serde_json::Value = serde_json::from_slice(&done.stdout).unwrap();
+    assert_eq!(run["status"], "succeeded");
+    assert_eq!(run["nodes"]["out"]["output"], "got ok");
+    assert!(!call(&["runs", "resume-token"], Some(&token))
+        .status
+        .success());
 }

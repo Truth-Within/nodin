@@ -9,6 +9,15 @@ import {
   ValueField,
 } from "./fields";
 import { JsonSchema, SchemaForm } from "./SchemaForm";
+import {
+  IfForm,
+  LoopForm,
+  MergeForm,
+  SetVariableForm,
+  SubworkflowForm,
+  SwitchForm,
+  WaitForm,
+} from "./ControlForms";
 
 type Params = Record<string, unknown>;
 type Props = {
@@ -18,6 +27,8 @@ type Props = {
   onChange: (parameters: Params) => void;
   /** Parameter schema from the node registry, for types without a form. */
   schema?: JsonSchema;
+  /** Saved workflows, offered by the sub-workflow form. */
+  workflows?: { id: string; name: string }[];
 };
 
 const HTTP_METHODS = [
@@ -32,6 +43,7 @@ const HTTP_METHODS = [
 
 /** Node types with a typed form; others use the Advanced JSON editor. */
 export function hasForm(kind: string): boolean {
+  if (kind === "logic.if@2") return true;
   kind = kind.split("@")[0];
   return (
     [
@@ -44,6 +56,12 @@ export function hasForm(kind: string): boolean {
       "flow.delay",
       "flow.fail",
       "http.request",
+      "logic.switch",
+      "flow.loop",
+      "flow.merge",
+      "flow.subworkflow",
+      "flow.wait",
+      "data.setVariable",
     ].includes(kind) || kind.startsWith("file.")
   );
 }
@@ -54,6 +72,7 @@ export function NodeForm({
   credentials,
   onChange,
   schema,
+  workflows,
 }: Props) {
   // Hand-written forms cover version 1 of each built-in type.
   const kind = typeName.endsWith("@1") ? typeName.slice(0, -2) : typeName;
@@ -68,6 +87,22 @@ export function NodeForm({
     onChange(next);
   };
   switch (kind) {
+    case "logic.if@2":
+      return <IfForm p={p} onChange={onChange} />;
+    case "logic.switch":
+      return <SwitchForm p={p} onChange={onChange} />;
+    case "flow.loop":
+      return <LoopForm p={p} onChange={onChange} />;
+    case "flow.merge":
+      return <MergeForm p={p} onChange={onChange} />;
+    case "flow.subworkflow":
+      return (
+        <SubworkflowForm p={p} onChange={onChange} workflows={workflows} />
+      );
+    case "flow.wait":
+      return <WaitForm p={p} onChange={onChange} />;
+    case "data.setVariable":
+      return <SetVariableForm p={p} onChange={onChange} />;
     case "trigger.manual":
     case "data.identity":
       return <Hint>No parameters. Passes its input through unchanged.</Hint>;
@@ -146,12 +181,24 @@ export function NodeForm({
       );
     case "flow.fail":
       return (
-        <TextField
-          label="Failure message"
-          value={p.message}
-          placeholder="Requested failure"
-          onChange={(v) => set("message", v || undefined)}
-        />
+        <>
+          <TextField
+            label="Failure message"
+            value={p.message}
+            placeholder="Requested failure"
+            onChange={(v) => set("message", v || undefined)}
+          />
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={p.retryable === false}
+              onChange={(e) =>
+                set("retryable", e.target.checked ? false : undefined)
+              }
+            />
+            Permanent failure (never retried)
+          </label>
+        </>
       );
     case "http.request":
       return (

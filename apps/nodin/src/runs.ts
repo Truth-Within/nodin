@@ -2,15 +2,43 @@
 // record the engine returned; the engine decides what each action may do.
 import type { Run } from "./api";
 
-export type RunActions = { resume: boolean; cancel: boolean; approve: boolean };
+export type RunActions = {
+  resume: boolean;
+  cancel: boolean;
+  approve: boolean;
+  resumeWait: boolean;
+};
 
-/** Which controls to offer for a run, mirroring the existing panel's rules. */
+export const WAIT_STATUSES = ["waiting_timer", "waiting_event"];
+
+/** Which controls to offer for a run, mirroring the engine's rules. */
 export function runActions(status: string): RunActions {
   return {
     resume: ["running", "failed", "timed_out"].includes(status),
-    cancel: ["running", "waiting_approval"].includes(status),
+    cancel: ["running", "waiting_approval", ...WAIT_STATUSES].includes(status),
     approve: status === "waiting_approval",
+    resumeWait: WAIT_STATUSES.includes(status),
   };
+}
+
+/** One line describing what a waiting run waits for. */
+export function waitSummary(run: Run, now: number = Date.now() / 1000) {
+  const w = run.wait;
+  if (!w || !WAIT_STATUSES.includes(run.status)) return "";
+  if (w.mode === "event") return `event "${w.event ?? ""}" at ${w.node}`;
+  if (w.dueAt === undefined) return `timer at ${w.node}`;
+  return w.dueAt <= now
+    ? `timer at ${w.node}, due since ${formatTime(w.dueAt)}`
+    : `timer at ${w.node}, due ${formatTime(w.dueAt)}`;
+}
+
+/** A timer wait that is not yet due needs an explicit early resume. */
+export function waitIsEarly(run: Run, now: number = Date.now() / 1000) {
+  return (
+    run.wait?.mode === "time" &&
+    run.wait.dueAt !== undefined &&
+    run.wait.dueAt > now
+  );
 }
 
 /**
@@ -27,6 +55,16 @@ export function runNodeStatuses(
     statuses[id] = node.status;
   if (run.status === "waiting_approval" && run.waitingNode)
     statuses[run.waitingNode] = "waiting_approval";
+  // Waits in this workflow (loop bodies included) show on the wait node; a
+  // wait inside a sub-workflow shows on the top-level node that called it.
+  if (WAIT_STATUSES.includes(run.status) && run.wait?.node) {
+    const path = run.wait.path ?? "";
+    if (!path.includes("/child/")) statuses[run.wait.node] = "waiting";
+    else {
+      const top = path.split("/")[2] ?? "";
+      statuses[top.replace(/~1/g, "/").replace(/~0/g, "~")] = "waiting";
+    }
+  }
   return statuses;
 }
 

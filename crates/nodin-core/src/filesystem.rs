@@ -13,6 +13,7 @@ impl Engine {
         workflow: &Workflow,
         node: &Node,
         env: &Value,
+        options: &expr::Options,
     ) -> Result<Value> {
         let alias = grants::node_folder(node);
         let grant = self
@@ -35,7 +36,7 @@ impl Engine {
         if !writable && ["file.create", "file.mkdir"].contains(&kind.as_str()) {
             bail!("Filesystem grant is read-only")
         }
-        let parameters = registry::resolve_expressions(&node.parameters, env);
+        let parameters = expr::resolve(&node.parameters, env, options)?;
         let path = parameters["path"]
             .as_str()
             .context("File node requires relative path")?
@@ -85,13 +86,31 @@ impl Engine {
     }
 }
 
-use registry::{Capability, FnHandler, NodeContext, NodeDescriptor, NodeFuture};
+use registry::{Capability, Flow, FnHandler, NodeContext, NodeDescriptor, NodeFuture};
 
 fn run_file(ctx: NodeContext<'_>) -> NodeFuture<'_> {
     Box::pin(async move {
         ctx.engine
-            .execute_file(ctx.workflow, ctx.node, ctx.env)
+            .execute_file(ctx.workflow, ctx.node, ctx.env, ctx.options)
             .await
+            // Only interrupted or timed-out I/O is worth retrying.
+            .map_err(|e| {
+                let transient = e.chain().any(|c| {
+                    c.downcast_ref::<std::io::Error>().is_some_and(|io| {
+                        matches!(
+                            io.kind(),
+                            std::io::ErrorKind::Interrupted
+                                | std::io::ErrorKind::TimedOut
+                                | std::io::ErrorKind::WouldBlock
+                        )
+                    })
+                });
+                if transient {
+                    e
+                } else {
+                    registry::make_permanent(e)
+                }
+            })
     })
 }
 static FILE: FnHandler = FnHandler(run_file);
@@ -121,6 +140,7 @@ pub(crate) const NODES: &[NodeDescriptor] = &[
         ports: OUT,
         capabilities: READ,
         pauses_for_approval: false,
+        flow: Flow::Plain,
         parameters: || file_parameters(json!({})),
         output: || json!({"type": "object", "properties": {"path": {"type": "string"}, "text": {"type": "string"}}}),
         handler: &FILE,
@@ -135,6 +155,7 @@ pub(crate) const NODES: &[NodeDescriptor] = &[
         ports: OUT,
         capabilities: WRITE,
         pauses_for_approval: false,
+        flow: Flow::Plain,
         parameters: || file_parameters(json!({"text": {"title": "Text", "type": "string"}})),
         output: || json!({"type": "object", "properties": {"path": {"type": "string"}, "bytes": {"type": "integer"}, "created": {"type": "boolean"}}}),
         handler: &FILE,
@@ -148,6 +169,7 @@ pub(crate) const NODES: &[NodeDescriptor] = &[
         ports: OUT,
         capabilities: READ,
         pauses_for_approval: false,
+        flow: Flow::Plain,
         parameters: || file_parameters(json!({})),
         output: || json!({"type": "object", "properties": {"path": {"type": "string"}, "entries": {"type": "array"}}}),
         handler: &FILE,
@@ -161,6 +183,7 @@ pub(crate) const NODES: &[NodeDescriptor] = &[
         ports: OUT,
         capabilities: WRITE,
         pauses_for_approval: false,
+        flow: Flow::Plain,
         parameters: || file_parameters(json!({})),
         output: || json!({"type": "object", "properties": {"path": {"type": "string"}, "created": {"type": "boolean"}}}),
         handler: &FILE,

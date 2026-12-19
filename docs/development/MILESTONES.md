@@ -185,3 +185,52 @@ Known limits:
 - plugins are still data-only;
 - there is no remote revocation feed;
 - SDK licensing and publication wait on ADR-022 (owner decision).
+
+## Milestone D: control flow, expressions and waits — 2026-12-19 (Claude Code)
+
+Branch `feature/d-expressions`, from the final Milestone C commit `958ed3e`. It depends on PR #12, which waits for hosted CI, and is not merged before C. The work implements ADR-007 (expression language) and the D part of ADR-010 (durable waits).
+
+1. **Expression language** (`expr.rs`, ADR-007):
+   - a custom pure language, chosen against the register's criteria (docs/architecture/ADR-007.md);
+   - language 1 is kept exactly; language 2 is opt-in per workflow;
+   - bounded evaluation, strict mode and syntax checking on save;
+   - `n3n expr eval`.
+2. **Frame executor** (`executor.rs`):
+   - top-level, loop-iteration and sub-workflow frames, with a checkpoint after each node;
+   - routing nodes; an `error` output on every node;
+   - error classification (`registry::Permanent`); node timeouts;
+   - variables; a workflow error handler.
+3. **Control-flow nodes** (`control.rs`): `logic.if@2`, `logic.switch@1`, `flow.merge@1`, `flow.loop@1`, `flow.subworkflow@1`, `data.setVariable@1` and `flow.wait@1`. They are appended to the registry, so existing types and outputs are unchanged.
+4. **Durable waits:**
+   - persisted `waiting_timer`/`waiting_event` state;
+   - `resume_wait` by id, and `resume_wait_token` by a hashed single-use token;
+   - CLI `runs resume-wait|resume-token`;
+   - cancellation of waiting runs.
+5. **Desktop:**
+   - dynamic outputs, with handles re-measured when case outputs change;
+   - control-flow forms, node timeout, workflow language, strict and error-workflow settings;
+   - expression preview and wait resume, through the scoped IPC commands `expr_eval` and `run_resume_wait`.
+6. **Tests:**
+   - 111 engine and CLI tests, of which 36 are new:
+     - expressions 13 (including 3 property tests of 10,000 cases each);
+     - control flow 15 (a success and a failure path per family, loop recovery across an engine restart);
+     - waits 5 (restart persistence, early refusal, single-use token, cancellation, waits inside loops and sub-workflows);
+     - examples 1;
+     - CLI 2;
+   - 13 frontend unit tests;
+   - 38 desktop smoke checks (5 new).
+
+   The golden outputs recorded on main and the example outputs recorded at `958ed3e` still match.
+
+Security review findings fixed before release:
+- the run-state walker could rewrite a user value that contained `"status":"running"` (it now walks node records only);
+- loop results were unbounded in the run record (now capped at 16 MiB);
+- the expression deadline could be skipped by uneven step increments.
+
+Known limits:
+- waits do not resume by themselves until H1's timer service;
+- every checkpoint rewrites the whole run record, so very large loops cost quadratic I/O (constant-cost checkpoints are LF-3, H1);
+- strict expressions are opt-in;
+- nodes in a workflow still run one at a time (parallelism is H1).
+
+Evidence: evidence/milestone-d-validation.txt, evidence/desktop-smoke-d.json. Hosted CI is blocked by GitHub billing, so everything above is verified locally only.

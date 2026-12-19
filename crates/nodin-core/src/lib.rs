@@ -14,11 +14,24 @@ use std::{
 
 /// The built-in node types (version 1), in catalogue order. Kept for API
 /// compatibility; the registry ([`registry::descriptors`]) is authoritative.
-pub fn types() -> Vec<&'static str> {
-    registry::descriptors().map(|d| d.kind).collect()
+/// Node types offered for new nodes: version 1 under its bare name (as
+/// before versioning), later versions as `kind@version`.
+pub fn types() -> Vec<String> {
+    registry::descriptors()
+        .map(|d| {
+            if d.version == 1 {
+                d.kind.to_owned()
+            } else {
+                d.type_id()
+            }
+        })
+        .collect()
 }
+mod control;
 mod credentials;
 mod doctor;
+pub mod executor;
+pub mod expr;
 mod filesystem;
 mod grants;
 mod http;
@@ -41,6 +54,9 @@ pub struct Node {
     pub parameters: Value,
     #[serde(default)]
     pub retry: Retry,
+    /// Per-node time limit in seconds (inherits the run deadline when absent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout: Option<f64>,
     #[serde(default)]
     pub position: Value,
     #[serde(flatten)]
@@ -125,31 +141,77 @@ pub fn validate(w: &Workflow) -> Result<Vec<String>> {
     if ids.len() != w.nodes.len() {
         bail!("Duplicate node identifiers")
     }
+    let language = executor::workflow_language(w);
+    if !(1..=expr::LATEST).contains(&language) {
+        bail!(
+            "Workflow uses expression language {language}; this nodin supports 1 to {}",
+            expr::LATEST
+        )
+    }
+    if !w.settings["strictExpressions"].is_null() && !w.settings["strictExpressions"].is_boolean() {
+        bail!("settings.strictExpressions must be true or false")
+    }
+    if let Some(handler) = w.settings.get("errorWorkflow") {
+        if !handler
+            .as_str()
+            .is_some_and(|h| !h.is_empty() && h.len() <= 120)
+            || handler == &json!(w.id)
+        {
+            bail!("settings.errorWorkflow must name another workflow")
+        }
+    }
     for n in &w.nodes {
         if n.id.is_empty() || registry::resolve(&n.kind).is_err() {
             bail!("Unsupported node: {} ({})", n.id, n.kind)
         }
         registry::check_parameters(n)?;
+        control::check(n).with_context(|| format!("Invalid conditions in node {}", n.id))?;
+        if language >= 2 {
+            expr::check_syntax(&n.parameters)
+                .with_context(|| format!("Invalid expression in node {}", n.id))?;
+        }
         if !(1..=10).contains(&n.retry.attempts)
             || !n.retry.backoff.is_finite()
             || !(0.0..=60.0).contains(&n.retry.backoff)
         {
             bail!("Invalid retry policy")
         }
+        if n.timeout
+            .is_some_and(|t| !t.is_finite() || !(0.01..=86400.0).contains(&t))
+        {
+            bail!(
+                "Node {} timeout must be between 0.01 and 86400 seconds",
+                n.id
+            )
+        }
+        if registry::base_kind(&n.kind) == "logic.switch" {
+            let mut seen = BTreeSet::new();
+            let fallback = n.parameters["fallback"].as_str().unwrap_or("default");
+            for case in n.parameters["cases"].as_array().into_iter().flatten() {
+                let port = case["port"].as_str().unwrap_or_default();
+                let valid = !port.is_empty()
+                    && port.len() <= 40
+                    && port
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+                    && !["out", "error"].contains(&port)
+                    && port != fallback;
+                if !valid || !seen.insert(port.to_owned()) {
+                    bail!("Switch {} case outputs need distinct names (letters, digits, _ or -), other than out, error and the fallback", n.id)
+                }
+            }
+        }
     }
     for e in &w.connections {
-        if !ids.contains(&e.from)
-            || !ids.contains(&e.to)
-            || !["out", "true", "false"].contains(&e.port.as_str())
-        {
+        if !ids.contains(&e.from) || !ids.contains(&e.to) {
             bail!("Invalid connection")
         }
         let source = w.nodes.iter().find(|n| n.id == e.from).unwrap();
-        if !registry::resolve(&source.kind)?
-            .ports
-            .contains(&e.port.as_str())
-        {
-            bail!("Conditional ports require a logic.if source")
+        if !registry::node_ports(source)?.contains(&e.port) {
+            if e.port == "true" || e.port == "false" {
+                bail!("Conditional ports require a logic.if source")
+            }
+            bail!("Node {} has no output named {}", e.from, e.port)
         }
     }
     let mut done = BTreeSet::new();
@@ -170,6 +232,7 @@ pub fn validate(w: &Workflow) -> Result<Vec<String>> {
             None => bail!("Workflow contains a cycle"),
         }
     }
+    executor::loop_owners(w)?;
     Ok(order)
 }
 #[derive(Clone)]
@@ -269,13 +332,7 @@ impl Engine {
         Ok(serde_json::from_str(&body)?)
     }
     pub async fn run(&self, id: &str, input: Value) -> Result<Value> {
-        let w = self.expand_plugins(&self.workflow(id)?)?;
-        validate(&w)?;
-        let run_id = uuid::Uuid::new_v4().to_string();
-        let _lease = self.lock_run(&run_id)?;
-        let r = json!({"id":run_id,"workflow_id":id,"created":now(),"status":"running","nodes":{},"workflow":w,"nodeTypes":registry::pin(&w)?,"expressionLanguage":registry::EXPRESSION_LANGUAGE,"input":input,"approvals":[]});
-        self.checkpoint(&r)?;
-        self.execute_run(w, input, r).await
+        self.start_run(id, input, None).await
     }
     pub async fn approve(&self, id: &str) -> Result<Value> {
         let _lease = self.lock_run(id)?;
@@ -292,12 +349,17 @@ impl Engine {
             .as_str()
             .context("Missing approval node")?
             .to_owned();
+        let mut approval = json!({"node":node,"at":now()});
+        if let Some(scope) = r["waitingScope"].as_str() {
+            approval["scope"] = json!(scope);
+        }
         r["approvals"]
             .as_array_mut()
             .context("Missing approval history")?
-            .push(json!({"node":node,"at":now()}));
+            .push(approval);
         r["status"] = json!("running");
         r.as_object_mut().unwrap().remove("waitingNode");
+        r.as_object_mut().unwrap().remove("waitingScope");
         r.as_object_mut().unwrap().remove("finished");
         let changed = self.db.lock().unwrap().execute(
             "UPDATE runs SET status='running',body=? WHERE id=? AND status='waiting_approval'",
@@ -316,17 +378,22 @@ impl Engine {
             .context("Execution not found")?;
         let mut record: Value = serde_json::from_str(&body)?;
         let status = record["status"].as_str().unwrap_or_default();
-        if !["running", "waiting_approval"].contains(&status) {
+        let waiting = status == "waiting_approval" || executor::WAIT_STATUSES.contains(&status);
+        if status != "running" && !waiting {
             bail!("Only running or waiting executions can be cancelled")
         }
         tx.execute(
             "INSERT OR IGNORE INTO cancellations VALUES(?,?)",
             params![id, now()],
         )?;
-        if status == "waiting_approval" {
+        if waiting {
             record["status"] = json!("cancelled");
             record["finished"] = json!(now());
-            record.as_object_mut().unwrap().remove("waitingNode");
+            for key in ["waitingNode", "waitingScope", "wait"] {
+                record.as_object_mut().unwrap().remove(key);
+            }
+            // Loops and sub-workflows paused inside stay "running" while waiting.
+            executor::mark_running(&mut record["nodes"], "cancelled");
             tx.execute(
                 "UPDATE runs SET status='cancelled',body=? WHERE id=?",
                 params![record.to_string(), id],
@@ -360,12 +427,10 @@ impl Engine {
         )?;
         if cancelled > 0 {
             record["status"] = json!("cancelled");
-            record.as_object_mut().unwrap().remove("waitingNode");
-            for node in record["nodes"].as_object_mut().unwrap().values_mut() {
-                if node["status"] == "running" {
-                    node["status"] = json!("cancelled");
-                }
+            for key in ["waitingNode", "waitingScope", "wait"] {
+                record.as_object_mut().unwrap().remove(key);
             }
+            executor::mark_running(&mut record["nodes"], "cancelled");
         }
         tx.execute(
             "UPDATE runs SET status=?,body=? WHERE id=?",
@@ -377,144 +442,6 @@ impl Engine {
         )?;
         tx.commit()?;
         Ok(())
-    }
-    async fn execute_run(&self, w: Workflow, input: Value, mut r: Value) -> Result<Value> {
-        let order = validate(&w)?;
-        let run_id = r["id"].as_str().context("Missing execution id")?.to_owned();
-        // Revocation is checked at run time too, including resumed runs.
-        trust::ensure_usable(&self.db.lock().unwrap(), &w)?;
-        registry::check_pins(&r)?;
-        let seconds = w.settings["timeout"]
-            .as_f64()
-            .unwrap_or(3600.0)
-            .clamp(0.01, 86400.0);
-        let work = async {
-            for nid in order {
-                if r["nodes"][&nid]["status"] == "succeeded"
-                    || r["nodes"][&nid]["status"] == "skipped"
-                {
-                    continue;
-                }
-                let n = w.nodes.iter().find(|n| n.id == nid).unwrap();
-                // Runs created before the registry have no pins: version 1.
-                let descriptor =
-                    registry::resolve(r["nodeTypes"][&nid].as_str().unwrap_or(&n.kind))?;
-                let incoming: Vec<_> = w.connections.iter().filter(|e| e.to == nid).collect();
-                let live: Vec<Value> = incoming
-                    .iter()
-                    .filter_map(|e| {
-                        let parent = &r["nodes"][&e.from];
-                        if parent["status"] != "succeeded" {
-                            return None;
-                        }
-                        if e.port != "out"
-                            && parent["output"]["condition"].as_bool() != Some(e.port == "true")
-                        {
-                            return None;
-                        }
-                        Some(parent["output"].clone())
-                    })
-                    .collect();
-                if !incoming.is_empty() && live.is_empty() {
-                    r["nodes"][&nid] = json!({"status":"skipped"});
-                    self.checkpoint(&r)?;
-                    continue;
-                }
-                if descriptor.pauses_for_approval
-                    && !r["approvals"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .any(|a| a["node"] == nid)
-                {
-                    r["status"] = json!("waiting_approval");
-                    r["waitingNode"] = json!(nid);
-                    return Ok::<(), anyhow::Error>(());
-                }
-                let data = if incoming.is_empty() {
-                    input.clone()
-                } else if live.len() == 1 {
-                    live[0].clone()
-                } else {
-                    json!(live)
-                };
-                let env = json!({"input":data,"nodes":r["nodes"].as_object().unwrap().iter().map(|(k,v)|(k.clone(),v["output"].clone())).collect::<BTreeMap<_,_>>(),"variables":w.variables});
-                let mut last = None;
-                for attempt in 1..=n.retry.attempts {
-                    r["nodes"][&nid] = json!({"status":"running","attempts":attempt});
-                    self.checkpoint(&r)?;
-                    let result = descriptor
-                        .handler
-                        .execute(registry::NodeContext {
-                            engine: self,
-                            workflow: &w,
-                            node: n,
-                            data: &data,
-                            env: &env,
-                        })
-                        .await;
-                    match result {
-                        Ok(v) => {
-                            if v.to_string().len() > 4 * 1024 * 1024 {
-                                bail!("Node output exceeds 4 MiB")
-                            };
-                            r["nodes"][&nid] =
-                                json!({"status":"succeeded","output":v,"attempts":attempt});
-                            last = None;
-                            break;
-                        }
-                        Err(e) => {
-                            last = Some(e);
-                            if attempt < n.retry.attempts {
-                                tokio::time::sleep(Duration::from_secs_f64(
-                                    (n.retry.backoff * 2f64.powi(attempt as i32 - 1)).min(60.0),
-                                ))
-                                .await;
-                            }
-                        }
-                    }
-                }
-                if let Some(e) = last {
-                    r["nodes"][&nid]["status"] = json!("failed");
-                    r["nodes"][&nid]["error"] = json!(e.to_string());
-                    return Err(e);
-                }
-                self.checkpoint(&r)?;
-            }
-            r["status"] = json!("succeeded");
-            Ok(())
-        };
-        let outcome = tokio::select! {
-            result = tokio::time::timeout(Duration::from_secs_f64(seconds), work) => Some(result),
-            cancelled = self.wait_for_cancellation(&run_id) => {cancelled?; None},
-        };
-        match outcome {
-            None => {
-                r["status"] = json!("cancelled");
-            }
-            Some(result) => match result {
-                Ok(Ok(())) => {}
-                Ok(Err(e)) => {
-                    r["status"] = json!("failed");
-                    r["error"] = json!(e.to_string());
-                }
-                Err(_) => {
-                    r["status"] = json!("timed_out");
-                    r["error"] = json!("Workflow deadline exceeded");
-                }
-            },
-        }
-        if r["status"] == "timed_out" || r["status"] == "cancelled" {
-            let terminal = r["status"].clone();
-            for (_, n) in r["nodes"].as_object_mut().unwrap() {
-                if n["status"] == "running" {
-                    n["status"] = terminal.clone();
-                }
-            }
-        }
-        r["finished"] = json!(now());
-        self.finish_run(&mut r)?;
-        Ok(r)
     }
     pub fn schedule(&self, id: &str, interval: f64) -> Result<Value> {
         self.workflow(id)?;

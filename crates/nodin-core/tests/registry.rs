@@ -26,6 +26,14 @@ fn registry_serves_every_built_in_type_once() {
             "file.list@1",
             "file.mkdir@1",
             "http.request@1",
+            // Milestone D control-flow types, appended so existing order is unchanged.
+            "logic.if@2",
+            "logic.switch@1",
+            "flow.merge@1",
+            "flow.loop@1",
+            "flow.subworkflow@1",
+            "flow.wait@1",
+            "data.setVariable@1",
         ]
     );
     for d in registry::descriptors() {
@@ -33,7 +41,7 @@ fn registry_serves_every_built_in_type_once() {
         assert_eq!(described["parameters"]["type"], "object", "{}", d.kind);
         assert!(!d.ports.is_empty());
     }
-    assert_eq!(nodin_core::types().len(), 13);
+    assert_eq!(nodin_core::types().len(), 20);
 }
 
 #[test]
@@ -67,10 +75,8 @@ async fn versioned_types_execute_and_runs_pin_type_versions() {
     assert_eq!(run["nodes"]["a"]["output"], 7);
     assert_eq!(run["nodes"]["b"]["output"]["condition"], true);
     assert_eq!(run["nodeTypes"], json!({"a":"data.set@1","b":"logic.if@1"}));
-    assert_eq!(
-        run["expressionLanguage"],
-        nodin_core::registry::EXPRESSION_LANGUAGE
-    );
+    // Workflows without settings.expressionLanguage keep the legacy language 1.
+    assert_eq!(run["expressionLanguage"], 1);
     assert_eq!(
         e.run_record(run["id"].as_str().unwrap()).unwrap()["nodeTypes"],
         run["nodeTypes"]
@@ -216,7 +222,7 @@ fn catalogue_lists_built_ins_and_plugins_without_new_capabilities() {
     .unwrap();
     e.install_unsigned_plugin(&plugin, false).unwrap();
     let catalog = e.node_catalog().unwrap();
-    assert_eq!(catalog.len(), 14);
+    assert_eq!(catalog.len(), 21);
     let entry = e.node_type("plugin.greet").unwrap();
     assert_eq!(entry["title"], "Greeting");
     assert_eq!(entry["plugin"]["base"], "data.set@1");
@@ -246,8 +252,8 @@ async fn runs_pinned_to_a_newer_expression_language_or_unknown_type_do_not_conti
     for (field, value, message) in [
         (
             "expressionLanguage",
-            json!(2),
-            "expression language version 2",
+            json!(nodin_core::expr::LATEST + 1),
+            "expression language version 3",
         ),
         (
             "nodeTypes",

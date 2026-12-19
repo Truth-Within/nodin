@@ -59,6 +59,11 @@ enum Action {
         #[command(subcommand)]
         command: TrustAction,
     },
+    /// The expression language (ADR-007).
+    Expr {
+        #[command(subcommand)]
+        command: ExprAction,
+    },
     /// Node types from the registry, including installed plugins.
     Nodes {
         #[command(subcommand)]
@@ -187,6 +192,38 @@ enum RunAction {
     },
     Cancel {
         id: String,
+    },
+    /// Continue a run paused on a wait node (waiting_timer or waiting_event).
+    ResumeWait {
+        id: String,
+        wait_id: String,
+        /// JSON value that becomes the wait node's output.
+        #[arg(long)]
+        payload: Option<String>,
+        /// Resume a timer wait before it is due.
+        #[arg(long)]
+        early: bool,
+    },
+    /// Resume an event wait by its token, read from standard input so it
+    /// does not appear in the process list or shell history.
+    ResumeToken {
+        #[arg(long)]
+        payload: Option<String>,
+    },
+}
+#[derive(Subcommand)]
+enum ExprAction {
+    /// Evaluate an expression (pure: no files, network, clock or credentials).
+    Eval {
+        expression: String,
+        /// JSON environment: an object with input, nodes, vars or variables,
+        /// or any other value, which becomes `input`.
+        #[arg(long)]
+        input: Option<String>,
+        #[arg(long)]
+        strict: bool,
+        #[arg(long, default_value_t = nodin_core::expr::LATEST)]
+        language: u64,
     },
 }
 #[derive(Subcommand)]
@@ -419,7 +456,53 @@ async fn run() -> Result<()> {
                 }
                 return Ok(());
             }
+            RunAction::ResumeWait {
+                id,
+                wait_id,
+                payload,
+                early,
+            } => {
+                let payload = payload.map(|p| serde_json::from_str(&p)).transpose()?;
+                engine.resume_wait(&id, &wait_id, payload, early).await?
+            }
+            RunAction::ResumeToken { payload } => {
+                let payload = payload.map(|p| serde_json::from_str(&p)).transpose()?;
+                let mut token = zeroize::Zeroizing::new(String::new());
+                std::io::stdin().read_line(&mut token)?;
+                engine.resume_wait_token(token.trim(), payload).await?
+            }
         },
+        Action::Expr {
+            command:
+                ExprAction::Eval {
+                    expression,
+                    input,
+                    strict,
+                    language,
+                },
+        } => {
+            if !(1..=nodin_core::expr::LATEST).contains(&language) {
+                anyhow::bail!(
+                    "Expression language must be 1 to {}",
+                    nodin_core::expr::LATEST
+                )
+            }
+            let data: serde_json::Value = match input {
+                Some(text) => serde_json::from_str(&text)?,
+                None => serde_json::Value::Null,
+            };
+            let known = ["input", "nodes", "vars", "variables"];
+            let env = match &data {
+                serde_json::Value::Object(o)
+                    if !o.is_empty() && o.keys().all(|k| known.contains(&k.as_str())) =>
+                {
+                    data
+                }
+                _ => json!({"input": data}),
+            };
+            let options = nodin_core::expr::Options::language(language, strict);
+            json!({"value": nodin_core::expr::evaluate(&expression, &env, &options)?})
+        }
         Action::Engine {
             command: EngineAction::Stop,
         } => engine.stop_service()?,

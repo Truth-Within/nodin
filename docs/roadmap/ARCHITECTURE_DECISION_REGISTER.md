@@ -33,10 +33,10 @@
 | ADR-004 | Executor ownership | Local per-user service owns execution, with an in-process fallback that claims through the same leases | Before H1 | Approved 2026-12-19 | Approved; not started |
 | ADR-005 | Grant model | Capability-bound grants: multiple grants per workflow, canonical capability fingerprints, migration that keeps or narrows scope | Before B.1 | Approved 2026-12-19 | Implemented in B.1 (schema 7); registry-declared capabilities in C |
 | ADR-006 | Desktop IPC surface | Scoped commands per capability plus native confirmations owned by Rust | B.1 (confirmations), C (scoping) | Approved 2026-12-19 | Implemented: native confirmations in B.1; `engine_call` removed and one command per operation in C (smoke-tested bridge removal) |
-| ADR-007 | Expression language | Spike against written criteria in D, then choose | During D | Approved 2026-12-19 | Approved; not started |
+| ADR-007 | Expression language | Spike against written criteria in D, then choose | During D | Approved 2026-12-19 | Decided and implemented in D: custom pure language, language 1 kept exactly (docs/architecture/ADR-007.md); strict-by-default for new workflows deferred to the next minor release |
 | ADR-008 | Keyring 4 migration | Separate task in or after J1, with a test that reads back existing entries | J1 or later | Approved 2026-12-19 | Approved; not started |
 | ADR-009 | Tracing foundation placement | Minimal tracing in H1; advanced observability in K | Before H1 | Approved 2026-12-19 | Approved; not started |
-| ADR-010 | Who owns durable waits | D owns semantics and state, H1 owns durable timing infrastructure, E owns event sources | Before D | Approved 2026-12-19 | Approved; not started |
+| ADR-010 | Who owns durable waits | D owns semantics and state, H1 owns durable timing infrastructure, E owns event sources | Before D | Approved 2026-12-19 | D part implemented: `flow.wait`, persisted waiting states, `resume_wait` and hashed single-use tokens; timer service (H1) and event sources (E) not started |
 | ADR-011 | Product maturity tiers | Three tiers (local-first, headless server, distributed). Distributed is optional and not needed for local-first maturity | Now (roadmap approval) | Approved 2026-12-19 | Approved; not started |
 | ADR-012 | AI data-sharing policy | Data classification plus provider trust levels plus an explicit `ai.send` authorization | Before G | Approved 2026-12-19 | Approved; not started |
 | ADR-013 | Database ownership and migrations | Service is the only writer when running; transactional, version-gated migrations with automatic pre-migration backup | Before H1 | Approved 2026-12-19 | Version gate, pre-migration backup and transactional migration implemented in B.1; single writer in H1 |
@@ -134,6 +134,7 @@
 - **Dependencies:** ADR-001.
 - **Security:** No I/O, bounded time and memory.
 - **Migration:** The existing whole-string `{{a.b}}` form keeps its meaning. Strict mode is opt-in for one minor release, then the default for new workflows.
+- **Decision (D, 2026-12-19):** option (d), a custom minimal language. JSONata and JMESPath lack an evaluation budget and need a separate legacy-path layer; evalexpr is AGPL-3.0-only; rhai is a general scripting engine. Scores and limits: [ADR-007.md](../architecture/ADR-007.md).
 
 ### ADR-008: Keyring 4 migration
 - **Options:** (a) Stay on keyring 3.6.3. (b) Move to `keyring-core` 1.x plus the per-platform store crates.

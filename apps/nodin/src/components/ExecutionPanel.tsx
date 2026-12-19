@@ -6,6 +6,8 @@ import {
   runActions,
   runLabel,
   runNodeRows,
+  waitIsEarly,
+  waitSummary,
 } from "../runs";
 import { EditorActions } from "./types";
 
@@ -28,6 +30,8 @@ export function ExecutionPanel({
 }: Props) {
   const { busy, setBusy, refresh, notify, report, workflowId } = actions;
   const [pendingResume, setPendingResume] = useState<Run | null>(null);
+  const [pendingWait, setPendingWait] = useState<Run | null>(null);
+  const [waitPayload, setWaitPayload] = useState("");
   const [onlyCurrent, setOnlyCurrent] = useState(false);
   const [detail, setDetail] = useState<Run | null>(null);
 
@@ -68,6 +72,40 @@ export function ExecutionPanel({
       setBusy(false);
     }
   }
+  async function resumeWait(r: Run) {
+    let payload: unknown = undefined;
+    if (waitPayload.trim()) {
+      try {
+        payload = JSON.parse(waitPayload);
+      } catch (e) {
+        report(
+          new Error(
+            "The wait was not resumed: the payload is not valid JSON (" +
+              (e instanceof Error ? e.message : String(e)) +
+              ")",
+          ),
+        );
+        return;
+      }
+    }
+    setBusy(true);
+    try {
+      const result = await rpc<Run>("resume_wait", {
+        id: r.id,
+        waitId: r.wait?.id,
+        payload,
+        early: waitIsEarly(r),
+      });
+      notify("Execution " + result.status.replace("_", " "));
+      setPendingWait(null);
+      setWaitPayload("");
+      await refresh();
+    } catch (e) {
+      report(e);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function cancel(r: Run) {
     try {
       await rpc("cancel", { id: r.id });
@@ -85,6 +123,47 @@ export function ExecutionPanel({
 
   return (
     <>
+      {pendingWait && (
+        <section role="dialog" aria-label="Resume waiting execution">
+          <h3>
+            {waitIsEarly(pendingWait)
+              ? "Resume before the timer is due?"
+              : "Resume the wait"}
+          </h3>
+          <p>
+            {pendingWait.workflow_id} ({pendingWait.id.slice(0, 8)}) is waiting
+            for {waitSummary(pendingWait)}.{" "}
+            {waitIsEarly(pendingWait)
+              ? "Resuming now skips the rest of the wait."
+              : "The run continues from the wait node."}
+          </p>
+          <label>
+            Payload (JSON, optional; becomes the wait node’s output)
+            <textarea
+              aria-label="Wait payload JSON"
+              value={waitPayload}
+              placeholder={
+                pendingWait.wait?.mode === "event"
+                  ? '{"status": "paid"}'
+                  : "Empty passes the wait’s input on"
+              }
+              onChange={(e) => setWaitPayload(e.target.value)}
+            />
+          </label>
+          <div className="run-actions">
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() => resumeWait(pendingWait)}
+            >
+              {waitIsEarly(pendingWait) ? "Resume early" : "Resume wait"}
+            </button>
+            <button disabled={busy} onClick={() => setPendingWait(null)}>
+              Keep waiting
+            </button>
+          </div>
+        </section>
+      )}
       {pendingResume && (
         <section role="dialog" aria-label="Review execution recovery">
           <h3>Review before resuming</h3>
@@ -212,7 +291,16 @@ export function ExecutionPanel({
             {detail.waitingNode && (
               <>
                 <dt>Waiting at</dt>
-                <dd>{detail.waitingNode}</dd>
+                <dd>
+                  {detail.waitingNode}
+                  {detail.waitingScope ? ` (${detail.waitingScope})` : ""}
+                </dd>
+              </>
+            )}
+            {waitSummary(detail) && (
+              <>
+                <dt>Waiting for</dt>
+                <dd data-testid="wait-summary">{waitSummary(detail)}</dd>
               </>
             )}
             {!!detail.recoveries?.length && (
@@ -274,6 +362,7 @@ export function ExecutionPanel({
           {detailActions &&
             (detailActions.approve ||
               detailActions.cancel ||
+              detailActions.resumeWait ||
               detailActions.resume) && (
               <div className="run-actions">
                 {detailActions.approve && (
@@ -283,6 +372,18 @@ export function ExecutionPanel({
                     onClick={() => approve(detail)}
                   >
                     Approve selected execution
+                  </button>
+                )}
+                {detailActions.resumeWait && (
+                  <button
+                    className="primary"
+                    disabled={busy}
+                    onClick={() => {
+                      setWaitPayload("");
+                      setPendingWait(detail);
+                    }}
+                  >
+                    Resume wait
                   </button>
                 )}
                 {detailActions.resume && (
