@@ -32,6 +32,7 @@ mod filesystem;
 mod http;
 mod plugins;
 mod recovery;
+mod workflows;
 pub use plugins::Plugin;
 pub type SecretString = zeroize::Zeroizing<String>;
 #[derive(Clone, Debug, Serialize, Deserialize)]

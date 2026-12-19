@@ -162,6 +162,14 @@ enum WorkflowAction {
     Unschedule {
         id: String,
     },
+    /// Delete a workflow, its version history, schedule and permission grants.
+    /// Execution history is kept.
+    Delete {
+        id: String,
+        /// Confirm the deletion.
+        #[arg(long)]
+        yes: bool,
+    },
     Schedule {
         id: String,
         #[arg(long)]
@@ -256,6 +264,12 @@ async fn run() -> Result<()> {
             }
             WorkflowAction::Schedule { id, every } => engine.schedule(&id, every)?,
             WorkflowAction::Unschedule { id } => engine.unschedule(&id)?,
+            WorkflowAction::Delete { id, yes } => {
+                if !yes {
+                    bail!("Deleting '{id}' removes its definition, version history, schedule and permission grants; execution history is kept. Re-run with --yes to confirm")
+                }
+                engine.delete_workflow(&id)?
+            }
         },
         Action::Runs { command } => match command.unwrap_or(RunAction::List) {
             RunAction::Resume {

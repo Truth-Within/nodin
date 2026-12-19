@@ -351,3 +351,47 @@ fn killed_cli_recovers_from_saved_checkpoint_without_repeating_completed_file() 
         "completed before interruption"
     );
 }
+
+#[test]
+fn workflow_delete_requires_confirmation_and_keeps_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("wf.json");
+    std::fs::write(&input,r#"{"schemaVersion":1,"id":"temp","name":"Temp","nodes":[{"id":"a","type":"data.set","parameters":{"value":1}}]}"#).unwrap();
+    let call = |args: Vec<&str>| {
+        Command::new(env!("CARGO_BIN_EXE_n3n"))
+            .arg("--home")
+            .arg(dir.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert!(call(vec!["workflow", "import", input.to_str().unwrap()])
+        .status
+        .success());
+    assert!(call(vec!["workflow", "run", "temp"]).status.success());
+    assert!(call(vec!["workflow", "schedule", "temp", "--every", "60"])
+        .status
+        .success());
+    let refused = call(vec!["workflow", "delete", "temp"]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("--yes"));
+    assert!(String::from_utf8_lossy(&call(vec!["workflow", "list"]).stdout).contains("temp"));
+    let deleted = call(vec!["workflow", "delete", "temp", "--yes"]);
+    assert!(
+        deleted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&deleted.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&deleted.stdout).unwrap();
+    assert_eq!(report["deleted"], true);
+    assert_eq!(report["scheduleRemoved"], true);
+    assert_eq!(report["runsRetained"], 1);
+    assert_eq!(
+        String::from_utf8_lossy(&call(vec!["workflow", "list"]).stdout).trim(),
+        "[]"
+    );
+    assert!(String::from_utf8_lossy(&call(vec!["runs"]).stdout).contains("\"temp\""));
+    assert!(!call(vec!["workflow", "delete", "temp", "--yes"])
+        .status
+        .success());
+}
