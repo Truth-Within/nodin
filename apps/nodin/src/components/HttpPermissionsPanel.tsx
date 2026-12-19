@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { rpc, HttpGrant } from "../api";
+import { rpc, confirmed, isCancelled, HttpGrant } from "../api";
 import { EditorActions } from "./types";
+import { GrantState } from "./GrantState";
 
 export function HttpPermissionsPanel({
   actions,
@@ -12,13 +13,15 @@ export function HttpPermissionsPanel({
   const { workflowId: id, busy, save, refresh, notify, report } = actions;
   const [httpOrigin, setHttpOrigin] = useState("");
   const [httpMethods, setHttpMethods] = useState("GET");
+  const own = grants.filter((g) => g.workflow === id);
   return (
     <details>
       <summary>HTTP permissions</summary>
       <p>
-        Allow this saved workflow to contact one origin with explicit methods.
-        POST, PUT, PATCH and DELETE may change remote data. Redirects are
-        refused.
+        Allow this workflow to contact origins with explicit methods; each
+        origin is a separate grant. POST, PUT, PATCH and DELETE may change
+        remote data. Redirects are refused. You confirm each grant in a system
+        dialog.
       </p>
       <input
         aria-label="Allowed HTTP origin"
@@ -36,13 +39,20 @@ export function HttpPermissionsPanel({
         onClick={async () => {
           try {
             await save();
-            await rpc("grant_http", {
+            const result = await confirmed.grantHttp(
               id,
-              origin: httpOrigin,
-              methods: httpMethods.split(",").map((m) => m.trim()),
-            });
+              httpOrigin,
+              httpMethods
+                .split(",")
+                .map((m) => m.trim())
+                .filter(Boolean),
+            );
+            if (isCancelled(result)) {
+              notify("HTTP access not granted");
+              return;
+            }
             await refresh();
-            notify("HTTP access granted to this workflow definition");
+            notify("HTTP access granted to this workflow");
           } catch (e) {
             report(e);
           }
@@ -50,28 +60,32 @@ export function HttpPermissionsPanel({
       >
         Save and grant HTTP access
       </button>
-      {grants
-        .filter((g) => g.workflow === id)
-        .map((g) => (
-          <div key={g.workflow}>
-            <p>
-              {g.origin} — {g.methods.join(", ")}
-            </p>
-            <button
-              onClick={async () => {
-                try {
-                  await rpc("revoke_http", { id });
-                  await refresh();
-                  notify("HTTP grant revoked");
-                } catch (e) {
-                  report(e);
-                }
-              }}
-            >
-              Revoke HTTP access
-            </button>
-          </div>
-        ))}
+      {own.length > 0 && (
+        <ul className="grant-list" aria-label="HTTP grants">
+          {own.map((g) => (
+            <li key={g.id}>
+              <span>
+                {g.origin} — {g.methods.join(", ")}{" "}
+                <GrantState state={g.state} />
+              </span>
+              <button
+                aria-label={`Revoke HTTP access ${g.origin}`}
+                onClick={async () => {
+                  try {
+                    await rpc("revoke_grant", { id: g.id });
+                    await refresh();
+                    notify("HTTP grant revoked");
+                  } catch (e) {
+                    report(e);
+                  }
+                }}
+              >
+                Revoke
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </details>
   );
 }

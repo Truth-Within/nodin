@@ -263,27 +263,63 @@ export async function runSmoke() {
     await until(
       () => document.querySelectorAll(".react-flow__node").length === 1,
     );
-    const folder = document.querySelector<HTMLInputElement>(
-      '[aria-label="Granted folder path"]',
-    )!;
-    (folder.closest("details") as HTMLDetailsElement).open = true;
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )!.set!.call(folder, root);
-    folder.dispatchEvent(new Event("input", { bubbles: true }));
-    folder
+    const aliasInput = field<HTMLInputElement>("Folder alias");
+    (aliasInput.closest("details") as HTMLDetailsElement).open = true;
+    if (aliasInput.value !== "default")
+      throw new Error("Folder alias should default to 'default'");
+    aliasInput
       .closest("details")!
       .querySelector<HTMLInputElement>('input[type="checkbox"]')!
       .click();
     await pause();
-    Array.from(document.querySelectorAll("button"))
-      .find((b) => b.textContent === "Save and grant folder access")!
-      .click();
+    // Declining the native confirmation grants nothing.
+    await invoke("smoke_dialogs", { answers: [false], folder: root });
+    buttonNamed("Save, choose folder and grant access").click();
+    await until(() => statusText() === "Folder access not granted");
+    const ownFolderGrants = async () =>
+      (
+        await invoke<any[]>("engine_call", {
+          method: "file_grants",
+          payload: {},
+        })
+      ).filter((g) => g.workflow === "smoke-files");
+    if ((await ownFolderGrants()).length !== 0)
+      throw new Error("A declined confirmation granted folder access");
+    await invoke("smoke_dialogs", { answers: [true], folder: root });
+    buttonNamed("Save, choose folder and grant access").click();
+    await until(
+      () => statusText() === 'Folder access granted under the alias "default"',
+    );
+    const [folderGrant] = await ownFolderGrants();
+    if (
+      folderGrant?.root !== root ||
+      !folderGrant.writable ||
+      folderGrant.state !== "valid"
+    )
+      throw new Error("Folder grant not stored as confirmed");
+    // A presentation-only edit (move and rename) keeps the grant valid.
+    const filesDef = await invoke<any>("engine_call", {
+      method: "get",
+      payload: { id: "smoke-files" },
+    });
+    filesDef.name = "Filesystem smoke (moved)";
+    filesDef.nodes[0].position = { x: 321, y: 123 };
+    await invoke("engine_call", { method: "save", payload: filesDef });
+    if ((await ownFolderGrants())[0]?.state !== "valid")
+      throw new Error("Moving or renaming invalidated the folder grant");
+    // Changing what a node accesses invalidates it; restoring revalidates.
+    filesDef.nodes[0].parameters.path = "elsewhere.txt";
+    await invoke("engine_call", { method: "save", payload: filesDef });
+    if ((await ownFolderGrants())[0]?.state !== "invalid")
+      throw new Error("An access change did not invalidate the folder grant");
+    filesDef.nodes[0].parameters.path = "desktop-created.txt";
+    await invoke("engine_call", { method: "save", payload: filesDef });
+    if ((await ownFolderGrants())[0]?.state !== "valid")
+      throw new Error("Restoring the approved access did not revalidate");
+    buttonNamed("Refresh").click();
     await until(
       () =>
-        document.querySelector('[role="status"]')?.textContent ===
-        "Folder access granted to this workflow definition",
+        !!document.querySelector('[aria-label="Revoke folder access default"]'),
     );
     run.click();
     await until(
@@ -291,8 +327,10 @@ export async function runSmoke() {
         document.querySelector('[role="status"]')?.textContent ===
         "Execution succeeded",
     );
-    Array.from(document.querySelectorAll("button"))
-      .find((b) => b.textContent === "Revoke folder access")!
+    document
+      .querySelector<HTMLButtonElement>(
+        '[aria-label="Revoke folder access default"]',
+      )!
       .click();
     await until(
       () =>
@@ -340,14 +378,12 @@ export async function runSmoke() {
     )!.set!.call(httpOrigin, origin);
     httpOrigin.dispatchEvent(new Event("input", { bubbles: true }));
     await pause();
-    Array.from(document.querySelectorAll("button"))
-      .find((b) => b.textContent === "Save and grant HTTP access")!
-      .click();
-    await until(
-      () =>
-        document.querySelector('[role="status"]')?.textContent ===
-        "HTTP access granted to this workflow definition",
-    );
+    await invoke("smoke_dialogs", { answers: [false] });
+    buttonNamed("Save and grant HTTP access").click();
+    await until(() => statusText() === "HTTP access not granted");
+    await invoke("smoke_dialogs", { answers: [true] });
+    buttonNamed("Save and grant HTTP access").click();
+    await until(() => statusText() === "HTTP access granted to this workflow");
     run.click();
     await until(
       () =>
@@ -361,8 +397,14 @@ export async function runSmoke() {
     const httpRun = httpHistory.find((r) => r.workflow_id === "smoke-http");
     if (httpRun?.nodes?.request?.output?.json?.nodin !== "http-smoke")
       throw new Error("Desktop HTTP response mismatch");
-    Array.from(document.querySelectorAll("button"))
-      .find((b) => b.textContent === "Revoke HTTP access")!
+    await until(
+      () =>
+        !!document.querySelector(`[aria-label="Revoke HTTP access ${origin}"]`),
+    );
+    document
+      .querySelector<HTMLButtonElement>(
+        `[aria-label="Revoke HTTP access ${origin}"]`,
+      )!
       .click();
     await until(
       () =>
@@ -397,14 +439,9 @@ export async function runSmoke() {
     );
     if (tokenInput.value !== "")
       throw new Error("Credential field was not cleared");
-    Array.from(document.querySelectorAll("button"))
-      .find((b) => b.textContent === `Grant ${credentialId} to workflow`)!
-      .click();
-    await until(
-      () =>
-        document.querySelector('[role="status"]')?.textContent ===
-        "Credential granted to this workflow definition",
-    );
+    await invoke("smoke_dialogs", { answers: [true] });
+    buttonNamed(`Grant ${credentialId} to workflow`).click();
+    await until(() => statusText() === "Credential granted to this workflow");
     Array.from(document.querySelectorAll("button"))
       .find((b) => b.textContent === `Revoke credential ${credentialId}`)!
       .click();
@@ -413,10 +450,12 @@ export async function runSmoke() {
         document.querySelector('[role="status"]')?.textContent ===
         "Credential access revoked",
     );
-    await invoke("engine_call", {
-      method: "credential_delete",
-      payload: { id: credentialId },
-    });
+    await invoke("smoke_dialogs", { answers: [false] });
+    buttonNamed(`Delete credential ${credentialId}`).click();
+    await until(() => statusText() === "Credential kept");
+    await invoke("smoke_dialogs", { answers: [true] });
+    buttonNamed(`Delete credential ${credentialId}`).click();
+    await until(() => statusText() === "Credential deleted");
     pendingCredential = null;
     await invoke("engine_call", {
       method: "save",
@@ -439,9 +478,11 @@ export async function runSmoke() {
     });
     if (failedRun.status !== "failed")
       throw new Error("Recovery fixture should fail without a grant");
-    await invoke("engine_call", {
-      method: "grant_files",
-      payload: { id: "smoke-recovery", root, write: false },
+    await invoke("smoke_dialogs", { answers: [true], folder: root });
+    await invoke("grant_folder", {
+      workflow: "smoke-recovery",
+      alias: "default",
+      write: false,
     });
     Array.from(document.querySelectorAll("button"))
       .find((b) => b.textContent === "Refresh")!
@@ -729,27 +770,30 @@ export async function runSmoke() {
         !document.querySelector(".banner.error"),
     );
     // Safe deletion: grants and versions go, execution history stays.
-    await invoke("engine_call", {
-      method: "grant_files",
-      payload: { id: branchRun.workflow_id, root, write: false },
+    await invoke("smoke_dialogs", { answers: [true, true], folder: root });
+    await invoke("grant_folder", {
+      workflow: branchRun.workflow_id,
+      alias: "default",
+      write: false,
     });
-    await invoke("engine_call", {
-      method: "grant_http",
-      payload: {
-        id: branchRun.workflow_id,
-        origin: "https://example.invalid",
-        methods: ["GET"],
-      },
+    await invoke("grant_http", {
+      workflow: branchRun.workflow_id,
+      origin: "https://example.invalid",
+      methods: ["GET"],
     });
     buttonNamed("Refresh").click();
     await pause();
+    await invoke("smoke_dialogs", { answers: [false] });
     buttonNamed("Delete").click();
-    await until(() => !!document.querySelector('[role="alertdialog"]'));
-    buttonNamed("Cancel").click();
-    await until(() => !document.querySelector('[role="alertdialog"]'));
+    await until(() => statusText() === '"UI branch smoke" was not deleted');
+    if (
+      !(
+        await invoke<any[]>("engine_call", { method: "list", payload: {} })
+      ).some((w) => w.id === branchRun.workflow_id)
+    )
+      throw new Error("A declined confirmation deleted the workflow");
+    await invoke("smoke_dialogs", { answers: [true] });
     buttonNamed("Delete").click();
-    await until(() => !!document.querySelector('[role="alertdialog"]'));
-    buttonNamed("Delete workflow").click();
     await until(() => statusText().startsWith('Deleted "UI branch smoke"'));
     if (!statusText().includes("grants revoked (folders 1, HTTP 1"))
       throw new Error("Deletion summary wrong: " + statusText());
@@ -783,6 +827,81 @@ export async function runSmoke() {
     )
       throw new Error("Editor still shows the deleted workflow");
     await until(() => !!runItem(branchRun.id));
+    // Grants and audit are visible through the shared engine.
+    const audit = await invoke<any[]>("engine_call", {
+      method: "audit",
+      payload: { limit: 500 },
+    });
+    for (const action of [
+      "grant.created",
+      "grant.revoked",
+      "grant.invalidated",
+      "grant.revalidated",
+      "workflow.deleted",
+    ])
+      if (!audit.some((e) => e.action === action && e.actor === "desktop"))
+        throw new Error("Missing desktop audit event " + action);
+    // Live refresh: a waiting run approved outside the UI updates by itself.
+    const live = await invoke<any>("engine_call", {
+      method: "run",
+      payload: { id: "smoke-approval", input: null },
+    });
+    buttonNamed("Refresh").click();
+    await until(
+      () => !!runItem(live.id)?.classList.contains("status-waiting_approval"),
+    );
+    await invoke("engine_call", {
+      method: "approve",
+      payload: { id: live.id },
+    });
+    await until(
+      () => !!runItem(live.id)?.classList.contains("status-succeeded"),
+    );
+    // Deleting connected canvas nodes asks first; Cancel keeps them.
+    buttonNamed("New").click();
+    await until(() => canvasNodes().length === 0);
+    for (const kind of ["data.set", "data.set"])
+      Array.from(document.querySelectorAll<HTMLButtonElement>("button.library"))
+        .find((b) => b.textContent === kind)!
+        .click();
+    await until(() => canvasNodes().length === 2);
+    const [first, second] = canvasNodes();
+    await connectHandles(first, "out", second);
+    clickElement(first);
+    await pause();
+    first.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Delete",
+        code: "Delete",
+        bubbles: true,
+      }),
+    );
+    await until(() => !!document.querySelector('[role="alertdialog"]'));
+    // Focus stays trapped inside the dialog.
+    const dialog = document.querySelector<HTMLElement>('[role="alertdialog"]')!;
+    const focusables = Array.from(
+      dialog.querySelectorAll<HTMLElement>("button"),
+    );
+    focusables[focusables.length - 1].focus();
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", bubbles: true }),
+    );
+    await pause();
+    if (!dialog.contains(document.activeElement))
+      throw new Error("Focus escaped the confirmation dialog");
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    await until(() => !document.querySelector('[role="alertdialog"]'));
+    if (canvasNodes().length !== 2)
+      throw new Error("Cancelled node deletion removed nodes");
+    // Closing with unsaved changes asks; declining keeps the window open.
+    await until(() => dirtyText() === "Unsaved changes");
+    await pause();
+    await invoke("smoke_dialogs", { answers: [false] });
+    const closed = await invoke<any>("smoke_request_close");
+    if (!closed.open || closed.prompts !== 1)
+      throw new Error("Close guard did not ask: " + JSON.stringify(closed));
     await invoke("smoke_finish", {
       report: {
         passed: true,
@@ -809,17 +928,22 @@ export async function runSmoke() {
           "inspector approves and cancels a waiting execution",
           "unsaved edits prompt before New or opening another workflow; Keep editing preserves them, Discard replaces them",
           "save validates through the engine first: an invalid retry policy shows the engine error and nothing is saved",
-          "delete asks for confirmation, removes the workflow and its folder and HTTP grants, and keeps execution history",
+          "delete asks for native confirmation (declining keeps it), removes the workflow and its folder and HTTP grants, and keeps execution history",
+          "folder grants use the native picker and confirmation; declining grants nothing; folder alias defaults to 'default'",
+          "moving or renaming a node keeps its grant valid; changing its access invalidates it; restoring the approved access revalidates it",
+          "HTTP and credential grants and credential deletion require native confirmation; declining changes nothing",
+          "grant, revoke, invalidation, revalidation and deletion are recorded in the append-only audit log with actor desktop",
+          "deleting connected nodes asks first; focus is trapped in the dialog and Escape cancels",
+          "closing with unsaved changes asks through the close guard and declining keeps the window open",
+          "execution history refreshes live while a run is waiting, without pressing Refresh",
         ],
       },
     });
   } catch (e) {
     if (pendingCredential) {
       try {
-        await invoke("engine_call", {
-          method: "credential_delete",
-          payload: { id: pendingCredential },
-        });
+        await invoke("smoke_dialogs", { answers: [true] });
+        await invoke("delete_credential", { id: pendingCredential });
       } catch {
         /* report original failure */
       }

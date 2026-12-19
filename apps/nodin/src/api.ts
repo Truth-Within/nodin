@@ -37,10 +37,59 @@ export type Workflow = {
   connections: { from: string; to: string; port: string }[];
 };
 export type WorkflowSummary = { id: string; name: string };
-export type FileGrant = { workflow: string; root: string; writable: boolean };
-export type HttpGrant = { workflow: string; origin: string; methods: string[] };
-export type CredentialGrant = { workflow: string; credential: string };
+/** `invalid`: the workflow's access changed after the grant; it needs review. */
+export type GrantState = "valid" | "invalid";
+export type FileGrant = {
+  id: string;
+  workflow: string;
+  alias: string;
+  root: string;
+  writable: boolean;
+  state: GrantState;
+};
+export type HttpGrant = {
+  id: string;
+  workflow: string;
+  origin: string;
+  methods: string[];
+  state: GrantState;
+};
+export type CredentialGrant = {
+  id: string;
+  workflow: string;
+  credential: string;
+  state: GrantState;
+};
 export type PluginSummary = { id: string; name: string; version: string };
 
 export const rpc = <T>(method: string, payload: unknown = {}): Promise<T> =>
   invoke("engine_call", { method, payload });
+
+/**
+ * Security-sensitive actions. Each opens a native confirmation owned by Rust
+ * (folder paths come from the native picker); the result is `{cancelled: true}`
+ * when the user declines.
+ */
+export type Confirmed<T> = T | { cancelled: true };
+export const isCancelled = (r: unknown): r is { cancelled: true } =>
+  typeof r === "object" &&
+  r !== null &&
+  (r as { cancelled?: boolean }).cancelled === true;
+export const confirmed = {
+  grantFolder: (workflow: string, alias: string, write: boolean) =>
+    invoke<Confirmed<FileGrant>>("grant_folder", { workflow, alias, write }),
+  grantHttp: (workflow: string, origin: string, methods: string[]) =>
+    invoke<Confirmed<HttpGrant>>("grant_http", { workflow, origin, methods }),
+  grantCredential: (workflow: string, credential: string) =>
+    invoke<Confirmed<CredentialGrant>>("grant_credential", {
+      workflow,
+      credential,
+    }),
+  deleteWorkflow: <T>(workflow: string) =>
+    invoke<Confirmed<T>>("delete_workflow", { workflow }),
+  deleteCredential: (id: string) =>
+    invoke<Confirmed<unknown>>("delete_credential", { id }),
+};
+/** Tell the native close guard whether the editor holds unsaved changes. */
+export const reportUnsaved = (dirty: boolean, name: string) =>
+  invoke("set_unsaved", { dirty, name }).catch(() => {});
