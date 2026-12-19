@@ -116,3 +116,18 @@ Approved scope, on branch `feature/editor-completeness` from main `a43df1d`:
 7. Tests: 6 engine deletion tests (including resume of a retained run after deletion), 1 CLI test, 11 frontend unit tests (`npm run test:ui`, added to CI), 22 native desktop smoke checks (7 new). Docs: docs/desktop/editor.md.
 
 Known limits: closing the window does not prompt about unsaved edits; no undo/redo; the node registry refactor and keyring 4 migration remain separately gated. Evidence: evidence/milestone-b-validation.txt.
+
+## Milestone B.1: stabilisation — 2026-12-19 (Claude Code)
+
+Branch `feature/b1-stabilization` from main `1d8bd70`, under the owner's full implementation authorization and the approved ADR-005, ADR-006 (step 1), ADR-013 and ADR-020.
+
+1. Schema 7 with a version gate, pre-migration `VACUUM INTO` backup and a transactional migration that re-checks the version (`crates/nodin-core/src/schema.rs`).
+2. Capability-bound grants: several grants per workflow (folder aliases, HTTP origins, credentials), SHA-256 capability fingerprints, automatic narrowing, invalidation and revalidation on save, run-time fingerprint check (`grants.rs`). The audit probe defect (moving a node invalidated grants) is fixed.
+3. Migration from schema 6 with identical scopes, never wider (property test), legacy tables renamed so older binaries fail closed.
+4. Append-only `audit_events` (triggers reject UPDATE/DELETE) for grant, credential, plugin and deletion events.
+5. CLI: `permissions grants|revoke|audit`, `--alias`, `--origin`; `doctor` integrity checks with exit status 3.
+6. Desktop: dedicated Rust commands with native confirmations for granting and deleting; native folder picker; Rust close/quit guard for unsaved edits and active runs; focus trap; connected-node deletion confirmation; live refresh; grant state badges and revoke by id.
+7. CI: desktop smoke and desktop clippy on all four targets.
+8. Tests: 53 engine/CLI tests (11 grant tests), 2 opt-in keystore tests, 11 frontend unit tests, 29 desktop smoke checks.
+
+Evidence: evidence/milestone-b1-validation.txt. Known limits: `engine_call` still exists for non-sensitive methods (removed in C); method grants are per exact method, not per method class; audit export is Milestone K.

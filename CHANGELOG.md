@@ -5,11 +5,17 @@ All versions are development previews. Nothing here is a stable or signed releas
 ## Unreleased — 0.2.0-dev.1 (Rust native architecture)
 
 ### Security
+- Capability-bound grants (schema 7, ADR-005): a workflow can hold several folder, HTTP and credential grants. Each is bound to a fingerprint of the node uses that need it, so layout and label edits keep it valid while access changes need review. The migration from schema 6 keeps every scope identical and never widens access.
+- Granting access, deleting a workflow and deleting a credential in the desktop now require a native confirmation owned by Rust; folders come from the native picker, not from web-view input (ADR-006, first step). The corresponding methods were removed from the generic `engine_call` bridge.
+- Database schema gate (ADR-013): a database from a newer schema is refused before any write; older databases are backed up with `VACUUM INTO` and migrated in one transaction.
+- Append-only audit log for grant, credential, plugin and deletion events (`n3n permissions audit`).
 - Upgraded Vite to 8.4.4 (GHSA-p4f5-76q4-ffq7, dev-server remote code execution in 8.3.0–8.3.6). `npm audit` reports no vulnerabilities.
 - Patched Rust advisories: serde_json 1.0.157 (RUSTSEC-2026-0649/0650/0659), url 2.5.9 (RUSTSEC-2026-0592), cookie 0.18.4 (RUSTSEC-2026-0594) and rusqlite 0.41.1 bundling SQLite 3.54.1 (RUSTSEC-2026-0459). `cargo audit` reports no vulnerabilities.
 - Added the `cargo audit` CI workflow (`security-audit.yml`, pushes, pull requests and weekly). It fails on RustSec vulnerabilities and keeps informational warnings visible. Policy: `docs/development/security-audit.md`.
 
 ### Added
+- Milestone B.1 stabilisation: several grants per workflow with folder aliases (`--alias`, node parameter `folder`); `n3n permissions grants|revoke GRANT_ID|audit`; `n3n doctor` checks database integrity, schema version, journal mode, grants needing review, runs marked running and credential-store reachability; desktop close guard for unsaved edits and active runs; confirmation before deleting connected nodes; focus-trapped dialogs; live execution refresh; grant state shown in the desktop (docs/workflow-engine/grants.md).
+- The desktop smoke suite (29 checks) and desktop clippy run in CI on Linux, Windows and macOS (ADR-020).
 - Workflow deletion: transactional `Engine::delete_workflow`, `n3n workflow delete ID --yes` and a confirmed desktop Delete. Versions, schedule and grants are removed; execution history is kept (docs/workflow-engine/deletion-policy.md).
 - Desktop editor completeness: labelled `logic.if` true/false outputs, typed node forms with Advanced JSON fallback, retry and workflow-timeout controls, engine validation before save, unsaved-change protection, and a tabbed execution inspector with read-only run details and canvas status colours (docs/desktop/editor.md).
 - Frontend unit tests (`npm run test:ui`) in CI.

@@ -377,11 +377,59 @@ Criteria are grouped by maturity level. A level is reached when every criterion 
 
 ## 3. Current standing against the criteria
 
-| Criterion | Status | Evidence |
-|---|---|---|
-| LF-4 | **Partly** | Completed nodes are checkpointed and resume is reviewed (engine tests). There is no randomized kill test. |
-| LF-11 | **Partly** | `npm audit` and `cargo audit` report 0 vulnerabilities (CI run 50448266912). The six informational warnings are documented without dates. There is no `cargo-deny` and no SBOM. |
-| LF-16 | **Partly** | 22/22 smoke checks pass locally on Linux. They do not run in CI, and there is no close guard. |
-| Every other criterion | **Not met** | Interval scheduling exists only through `n3n up`. Checksums and provenance files exist, but nothing is signed. |
+Living status, updated at the end of each milestone. Allowed values: *Not started*, *In progress*, *Implemented, not fully verified*, *Partially verified*, *Verified*, *Blocked*. A criterion is *Verified* only when every bullet is demonstrated under the rules in §2.0.
 
-**Summary:** 3 of the 48 criteria are partly met, and none is fully met. Tier 1 (local-first production) needs all 21 LF criteria. Tier 2 and Tier 3 are not prerequisites for Tier 1.
+Last update: 2026-12-19, end of Milestone B.1 (branch `feature/b1-stabilization`; CI run 50459986526 ran tests, clippy and the desktop smoke on all four targets).
+
+| Criterion | Status | Evidence and what remains |
+|---|---|---|
+| LF-1 | Not started | Milestone D. |
+| LF-2 | Not started | H1. |
+| LF-3 | Not started | H1. |
+| LF-4 | Partially verified | Completed nodes are checkpointed and resume is reviewed (engine recovery tests in CI). No randomized kill test yet (H1). |
+| LF-5 | Not started | D. |
+| LF-6 | Not started | E. Interval scheduling exists only through `n3n up`. |
+| LF-7 | Not started | E. |
+| LF-8 | Not started | E. |
+| LF-9 | Not started | H1. |
+| LF-10 | In progress | B.1: granting folder, HTTP and credential access, deleting a workflow and deleting a credential go through dedicated Rust commands with native confirmations; their `engine_call` methods were removed; declined confirmations are covered by the desktop smoke in CI on all three OSes. Remaining (C): remove `engine_call`, confirm plugin removal, and the script-injection test. |
+| LF-11 | Partially verified | `npm audit` and `cargo audit` report 0 vulnerabilities; three informational unmaintained warnings (zbus_names, zvariant, zvariant_derive via keyring) have a written rationale with review date 2027-03-19 (docs/development/security-audit.md). No `cargo-deny`, no SBOM (C, S). |
+| LF-12 | Partially verified | Every listed bullet has a test in CI (`crates/nodin-core/tests/grants.rs`): layout, label and description edits keep grants; path, URL origin, method, credential and capability-set changes invalidate or narrow them; never-wider migration property test; several grants per workflow. Remaining (C): capability sets declared by the node registry rather than derived from built-in node types; method grants are per exact method (stricter than a method class). |
+| LF-13 | Not started | H1, K. |
+| LF-14 | Partially verified | Append-only `audit_events` with triggers; tests in CI prove grant, plugin and deletion events write records and that records cannot be updated or deleted; credential events are covered by the opt-in keystore test (run locally, not in CI). Remaining: keystore test in CI (J1), export (K). |
+| LF-15 | Partially verified | Older binaries refuse newer schemas, and a failed migration rolls back completely with an automatic `VACUUM INTO` backup taken first (tests in CI). Remaining (H1): paged history, retention sweep, `n3n backup`/`restore` round trip. |
+| LF-16 | Partially verified | The desktop smoke suite (29 checks) runs in CI on Linux, Windows and macOS for every push; it proves the close guard prompts with unsaved edits, the focus trap and live refresh by polling. Remaining (H1): live refresh from service events, close-guard coverage of active runs in the smoke suite. |
+| LF-17 | Not started | K. |
+| LF-18 | Not started | M (format in C). |
+| LF-19 | Not started | L. |
+| LF-20 | Not started | O. |
+| LF-21 | Not started | S. Checksums and provenance files exist; nothing is signed. |
+| DE-1 | Not started | C. |
+| DE-2 | Not started | C, H1. |
+| DE-3 | Not started | C. |
+| DE-4 | Not started | I. |
+| DE-5 | Not started | I. |
+| DE-6 | Not started | I. |
+| DE-7 | Not started | O. |
+| DE-8 | Not started | O. SDK licensing is an open owner decision (ADR-022). |
+| INT-1 | Not started | F. |
+| INT-2 | Not started | F. |
+| INT-3 | Not started | F. |
+| INT-4 | Not started | J1. |
+| INT-5 | Not started | F. |
+| AI-1 | Not started | G. |
+| AI-2 | Not started | G. |
+| AI-3 | Not started | G. |
+| AI-4 | Not started | G. |
+| AI-5 | Not started | G. |
+| AI-6 | Not started | G. |
+| AI-7 | Not started | G. |
+| SV-1 | Not started | N1. |
+| SV-2 | Not started | N1. |
+| SV-3 | Not started | J2. |
+| SV-4 | Not started | J2. |
+| SV-5 | Not started | M. |
+| DX-1 | Not started | N2 (optional). |
+| DX-2 | Not started | N2 (optional). |
+
+**Summary:** 0 of 48 verified; 6 partially verified (LF-4, LF-11, LF-12, LF-14, LF-15, LF-16); 1 in progress (LF-10); 41 not started; none blocked. Tier 1 (local-first production) needs all 21 LF criteria. Tier 2 and Tier 3 are not prerequisites for Tier 1.

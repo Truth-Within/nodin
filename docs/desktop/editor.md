@@ -58,7 +58,12 @@ validate or save, and the engine's message is shown.
   When they differ the toolbar shows *Unsaved changes*, and **New** or opening
   another workflow asks before discarding edits (*Keep editing* or
   *Discard changes*). Viewing executions never marks the workflow as changed.
-- Closing the window is not yet guarded; save before closing.
+- Closing the window (or quitting) while there are unsaved edits, or while an
+  execution started in this window is still running, asks first in a native
+  dialog. Declining keeps the window open.
+- Deleting nodes that have connections (Backspace or Delete) asks first.
+  Confirmation dialogs keep keyboard focus inside them, cancel on Escape and
+  return focus to where it was.
 
 ## Executions
 
@@ -78,9 +83,22 @@ when the engine allows it (see [execution recovery](../workflow-engine/recovery.
 The existing per-run Approve and resume, Cancel and Resume buttons above the
 list remain available.
 
+While any execution is running or waiting, the list and the selected run
+refresh every second, so approvals, cancellations and completions made from
+the CLI appear without pressing Refresh. Runs started elsewhere appear after
+**Refresh** or the next automatic refresh.
+
 ## Deleting a workflow
 
-**Delete** opens a confirmation explaining what is removed. On confirmation the
-engine deletes the workflow in one transaction and the status bar reports how
+**Delete** opens a native system confirmation explaining what is removed.
+Declining keeps the workflow. On confirmation the engine deletes the workflow in one transaction and the status bar reports how
 many versions and grants were removed and how many executions were kept. See
 the [deletion policy](../workflow-engine/deletion-policy.md).
+
+## Permissions
+
+The folder, HTTP and credential panels list each grant of the workflow with its
+state: *Active*, or *Needs review* when the nodes that use it changed what they
+access. Granting saves the workflow first and then asks in a native dialog owned
+by the Rust side; folders are chosen in the system folder picker. See
+[access grants](../workflow-engine/grants.md).
