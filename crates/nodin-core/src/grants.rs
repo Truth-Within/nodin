@@ -97,7 +97,7 @@ fn canonical(value: &Value, out: &mut String) {
         other => out.push_str(&other.to_string()),
     }
 }
-fn canonical_string(value: &Value) -> String {
+pub(crate) fn canonical_string(value: &Value) -> String {
     let mut out = String::new();
     canonical(value, &mut out);
     out

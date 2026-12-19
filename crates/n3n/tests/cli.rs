@@ -548,3 +548,66 @@ fn nodes_list_and_describe_come_from_the_registry() {
         .status
         .success());
 }
+
+#[test]
+fn publisher_keygen_sign_trust_install_and_revoke() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let call = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_n3n"))
+            .arg("--home")
+            .arg(&home)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let json = |o: std::process::Output| -> serde_json::Value {
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        serde_json::from_slice(&o.stdout).unwrap()
+    };
+    let key = dir.path().join("publisher.key");
+    let manifest = dir.path().join("manifest.json");
+    let package = dir.path().join("greet.nodin-plugin.json");
+    std::fs::write(&manifest, r#"{"schemaVersion":2,"id":"greet","name":"Greeting","version":"1.0.0","base":"data.set","parameters":{"value":"hi"},"publisher":"Example"}"#).unwrap();
+    let generated = json(call(&["plugins", "keygen", "--out", key.to_str().unwrap()]));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&key).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+    // Never overwrites a key file.
+    assert!(
+        !call(&["plugins", "keygen", "--out", key.to_str().unwrap()])
+            .status
+            .success()
+    );
+    json(call(&[
+        "plugins",
+        "sign",
+        manifest.to_str().unwrap(),
+        "--key",
+        key.to_str().unwrap(),
+        "--out",
+        package.to_str().unwrap(),
+    ]));
+    // Untrusted key: refused.
+    assert!(!call(&["plugins", "install", package.to_str().unwrap()])
+        .status
+        .success());
+    let public = generated["publicKey"].as_str().unwrap();
+    json(call(&["trust", "add", "Example", public]));
+    assert_eq!(
+        json(call(&["trust", "list"]))[0]["keyId"],
+        generated["keyId"]
+    );
+    assert_eq!(
+        json(call(&["plugins", "install", package.to_str().unwrap()]))["trust"],
+        "signed"
+    );
+    json(call(&["plugins", "revoke", "greet", "--reason", "test"]));
+    assert_eq!(json(call(&["plugins", "list"]))[0]["trust"], "revoked");
+    assert_eq!(json(call(&["plugins", "revocations"]))[0]["reason"], "test");
+}

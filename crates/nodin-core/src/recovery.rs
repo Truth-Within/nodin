@@ -32,6 +32,7 @@ impl Engine {
         let w: Workflow = serde_json::from_value(r["workflow"].clone())
             .context("Execution has no resumable snapshot")?;
         validate(&w)?;
+        trust::ensure_usable(&self.db.lock().unwrap(), &w)?;
         // Keep prior attempt evidence before unfinished nodes are retried.
         let previous_nodes = r["nodes"]
             .as_object()

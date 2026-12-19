@@ -26,6 +26,7 @@ mod plugins;
 mod recovery;
 pub mod registry;
 mod schema;
+pub mod trust;
 mod workflows;
 pub use plugins::Plugin;
 pub use schema::SCHEMA_VERSION;
@@ -284,6 +285,7 @@ impl Engine {
         let w: Workflow = serde_json::from_value(r["workflow"].clone())
             .context("This historical execution has no resumable workflow snapshot")?;
         validate(&w)?;
+        trust::ensure_usable(&self.db.lock().unwrap(), &w)?;
         let node = r["waitingNode"]
             .as_str()
             .context("Missing approval node")?
@@ -377,6 +379,8 @@ impl Engine {
     async fn execute_run(&self, w: Workflow, input: Value, mut r: Value) -> Result<Value> {
         let order = validate(&w)?;
         let run_id = r["id"].as_str().context("Missing execution id")?.to_owned();
+        // Revocation is checked at run time too, including resumed runs.
+        trust::ensure_usable(&self.db.lock().unwrap(), &w)?;
         let seconds = w.settings["timeout"]
             .as_f64()
             .unwrap_or(3600.0)
@@ -544,12 +548,6 @@ impl Engine {
             [],
             |r| r.get::<_, i64>(0),
         )? > 0)
-    }
-    pub fn plugins(&self) -> Result<Vec<Value>> {
-        let db = self.db.lock().unwrap();
-        let mut query = db.prepare("SELECT body FROM plugins ORDER BY id")?;
-        let rows = query.query_map([], |row| row.get::<_, String>(0))?;
-        rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
     }
     pub fn lock_service(&self) -> Result<File> {
         let file = OpenOptions::new()
