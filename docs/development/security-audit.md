@@ -50,3 +50,7 @@ These are warnings, not vulnerabilities. They remain visible in every run. Each 
 | zbus_names 3.0.0, zvariant 4.2.0, zvariant_derive 4.2.0 | RUSTSEC-2026-0371 / 0370 / 0372 | unmaintained | keyring 3.6.3 → secret-service 4 → zbus 4 (Linux Secret Service credential backend, used at runtime) | No known vulnerability. keyring 4.x uses separately packaged stores with newer zbus; that API migration of `credentials.rs` is planned in Milestone J1 (ADR-008). | 2027-03-19 |
 
 Resolved in B.1: moving to Tauri 2.13 (needed by `tauri-plugin-dialog` for native confirmations) upgraded glib from 0.18 to 0.22 (RUSTSEC-2024-0429) and removed proc-macro-error (RUSTSEC-2024-0370) and chrono (RUSTSEC-2026-0543) from `Cargo.lock`. `cargo audit` now exits 0 with 3 warnings.
+
+## Related supply-chain checks
+
+Pin checks, crate source and licence policy (`cargo deny`) and per-build CycloneDX SBOMs are described in [supply-chain.md](supply-chain.md). cargo-deny is not used for advisories, so `.cargo/audit.toml` remains the only place an advisory exception could be recorded.

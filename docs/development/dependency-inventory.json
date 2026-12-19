@@ -589,6 +589,20 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "curve25519-dalek",
+    "version": "5.1.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "BSD-3-Clause"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "curve25519-dalek-derive",
+    "version": "0.1.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT/Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "darling",
     "version": "0.24.1",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -743,6 +757,20 @@
   },
   {
     "ecosystem": "cargo",
+    "name": "ed25519",
+    "version": "3.0.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "Apache-2.0 OR MIT"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "ed25519-dalek",
+    "version": "3.0.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "BSD-3-Clause"
+  },
+  {
+    "ecosystem": "cargo",
     "name": "embed-resource",
     "version": "3.0.12",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -838,6 +866,13 @@
     "version": "0.3.7",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "fiat-crypto",
+    "version": "0.3.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "MIT OR Apache-2.0 OR BSD-1-Clause"
   },
   {
     "ecosystem": "cargo",
@@ -2574,6 +2609,13 @@
     "version": "1.4.8",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "license": "MIT OR Apache-2.0"
+  },
+  {
+    "ecosystem": "cargo",
+    "name": "signature",
+    "version": "3.0.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "license": "Apache-2.0 OR MIT"
   },
   {
     "ecosystem": "cargo",

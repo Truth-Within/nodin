@@ -1,0 +1,104 @@
+WASM runtime spike (ADR-002), 2026-12-19. Scratch crate outside the repository; source reproduced below.
+Host: Linux x86-64 container, 4 CPUs, rustc 1.97.0 (2d8144b78 2026-07-07)
+wasmtime 51.0.2, default-features = false, features = cranelift, runtime, wat, std
+
+$ ./target/release/wasm-spike
+compile loop module: 1.976225ms
+1 fuel: Some(OutOfFuel) after 22.972123ms -> true
+2 epoch: Some(Interrupt) after 100.330498ms
+3 memory.grow past 256 KiB limit -> -1
+3b oversized initial memory -> Some("memory minimum size of 64 pages exceeds memory limits")
+4 unknown import -> Some("unknown import: `wasi_snapshot_preview1::fd_write` has not been defined")
+5 instantiate 32.783µs; 10k calls 1.020824ms; out {"NAME":"NODIN","ITEMS":[1,2,3]}
+
+Release stripped binary sizes:
+  wasm-spike (wasmtime): 12882496 bytes
+  baseline (anyhow only): 361728 bytes
+Clean release build: 194 s, 110 crates in Cargo.lock
+cargo deny --config deny.toml check licenses sources: licenses ok, sources ok
+cargo audit: 0 vulnerabilities, 0 warnings
+
+--- Cargo.toml dependency
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "wat", "std"] }
+--- src/main.rs
+//! Spike: can wasmtime give nodin deterministic CPU/memory limits and no ambient authority?
+use std::time::{Duration, Instant};
+use wasmtime::*;
+
+struct Host { limits: StoreLimits }
+
+fn engine() -> Result<Engine> {
+    let mut c = Config::new();
+    c.consume_fuel(true).epoch_interruption(true);
+    Engine::new(&c)
+}
+
+fn store(e: &Engine, fuel: u64, mem: usize) -> Result<Store<Host>> {
+    let limits = StoreLimitsBuilder::new().memory_size(mem).instances(1).tables(4).build();
+    let mut s = Store::new(e, Host { limits });
+    s.limiter(|h| &mut h.limits);
+    s.set_fuel(fuel)?;
+    s.set_epoch_deadline(1);
+    Ok(s)
+}
+
+fn main() -> Result<()> {
+    let e = engine()?;
+    let linker: Linker<Host> = Linker::new(&e); // empty: no host functions at all
+
+    // 1. CPU: infinite loop stops on fuel exhaustion.
+    let t = Instant::now();
+    let m = Module::new(&e, r#"(module (func (export "run") (loop $l (br $l))))"#)?;
+    println!("compile loop module: {:?}", t.elapsed());
+    let mut s = store(&e, 50_000_000, 1 << 20)?;
+    let i = linker.instantiate(&mut s, &m)?;
+    let t = Instant::now();
+    let r = i.get_typed_func::<(), ()>(&mut s, "run")?.call(&mut s, ());
+    println!("1 fuel: {:?} after {:?} -> {:?}", r.as_ref().err().and_then(|e| e.downcast_ref::<Trap>()), t.elapsed(), r.is_err());
+
+    // 2. Wall clock: epoch interruption from another thread.
+    let mut s = store(&e, u64::MAX, 1 << 20)?;
+    let i = linker.instantiate(&mut s, &m)?;
+    let e2 = e.clone();
+    std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(100)); e2.increment_epoch(); });
+    let t = Instant::now();
+    let r = i.get_typed_func::<(), ()>(&mut s, "run")?.call(&mut s, ());
+    println!("2 epoch: {:?} after {:?}", r.as_ref().err().and_then(|e| e.downcast_ref::<Trap>()), t.elapsed());
+
+    // 3. Memory: growth past the store limit is refused (memory.grow returns -1).
+    let m = Module::new(&e, r#"(module (memory 1) (func (export "grow") (result i32) (memory.grow (i32.const 100))))"#)?;
+    let mut s = store(&e, 1_000_000, 4 << 16)?;
+    let i = linker.instantiate(&mut s, &m)?;
+    println!("3 memory.grow past 256 KiB limit -> {}", i.get_typed_func::<(), i32>(&mut s, "grow")?.call(&mut s, ())?);
+    let m = Module::new(&e, r#"(module (memory 64))"#)?; // 4 MiB initial
+    let mut s = store(&e, 1_000_000, 4 << 16)?;
+    println!("3b oversized initial memory -> {:?}", linker.instantiate(&mut s, &m).err().map(|e| e.to_string()));
+
+    // 4. No ambient authority: importing anything the host did not provide fails to link.
+    let m = Module::new(&e, r#"(module (import "wasi_snapshot_preview1" "fd_write" (func (param i32 i32 i32 i32) (result i32))))"#)?;
+    let mut s = store(&e, 1_000_000, 1 << 20)?;
+    println!("4 unknown import -> {:?}", linker.instantiate(&mut s, &m).err().map(|e| e.to_string()));
+
+    // 5. Data transform via linear memory (bytes in, bytes out), call overhead.
+    let m = Module::new(&e, r#"(module (memory (export "memory") 1)
+      (func (export "upper") (param $p i32) (param $n i32)
+        (local $i i32) (local $c i32)
+        (block $d (loop $l
+          (br_if $d (i32.ge_u (local.get $i) (local.get $n)))
+          (local.set $c (i32.load8_u (i32.add (local.get $p) (local.get $i))))
+          (if (i32.and (i32.ge_u (local.get $c) (i32.const 97)) (i32.le_u (local.get $c) (i32.const 122)))
+            (then (i32.store8 (i32.add (local.get $p) (local.get $i)) (i32.sub (local.get $c) (i32.const 32)))))
+          (local.set $i (i32.add (local.get $i) (i32.const 1))) (br $l)))))"#)?;
+    let mut s = store(&e, u64::MAX, 1 << 20)?;
+    let t = Instant::now();
+    let i = linker.instantiate(&mut s, &m)?;
+    let inst = t.elapsed();
+    let mem = i.get_memory(&mut s, "memory").unwrap();
+    let f = i.get_typed_func::<(i32, i32), ()>(&mut s, "upper")?;
+    let input = br#"{"name":"nodin","items":[1,2,3]}"#;
+    let t = Instant::now();
+    for _ in 0..10_000 { mem.write(&mut s, 0, input)?; f.call(&mut s, (0, input.len() as i32))?; }
+    let mut out = vec![0; input.len()]; mem.read(&s, 0, &mut out)?;
+    println!("5 instantiate {:?}; 10k calls {:?}; out {}", inst, t.elapsed(), String::from_utf8_lossy(&out));
+    Ok(())
+}
